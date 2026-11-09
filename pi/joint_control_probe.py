@@ -9,6 +9,7 @@ all four feet off the ground, motor_controller stopped, a hand on the power swit
   cd ~/ironbark && .venv/bin/python joint_control_probe.py imu-probe               # read-only: 0x61, int16 IMU registers, slow reads
   cd ~/ironbark && .venv/bin/python joint_control_probe.py imu-loop                # IMU in a policy-like loop (holds all 12 joints)
   cd ~/ironbark && .venv/bin/python joint_control_probe.py map                     # wiggle each joint id; you name the leg/joint
+  cd ~/ironbark && .venv/bin/python joint_control_probe.py map --hold              # + photos: boot pose, then each joint held at +10 deg
   cd ~/ironbark && .venv/bin/python joint_control_probe.py passive --leg 1         # torque OFF on one leg, move it by hand
   cd ~/ironbark && .venv/bin/python joint_control_probe.py step --joints leg1      # step response per joint, per motor_speed
   cd ~/ironbark && .venv/bin/python joint_control_probe.py sine --joints leg1      # tracking vs. frequency
@@ -100,6 +101,9 @@ PRE_SAMPLES = 100  # quiet reads after commanding the hold pose: >= 3 refreshes,
 STILL_CHECK_TAIL = 40  # the drift check uses only the last 40 reads (> 1 refresh): earlier ones can be stale
 STEP_SAMPLES = 150  # reads after each step edge. MEASURE: must outlast the rise; check in the plots
 MAP_WIGGLES = 2  # `map`: out-and-back moves per joint before asking (r repeats)
+# `map --hold`: reads logged per photo before logging stops; the pose stays held until Enter either way.
+# 20000 reads x ~3.6 ms ~ 73 s (read latency measured 2026-11-07). Bounds the log, not the hold.
+PHOTO_MAX_SAMPLES = 20000
 READ_SAMPLES = 2000  # `read`: back-to-back read_motor() calls
 IMU_SAMPLES = 2000  # `imu`: reads per phase (read_imu blocks, then read_roll/read_pitch alternating)
 IMU_PROBE_SAMPLES = 1000  # `imu-probe`: read_imu + 3 int16 reads per iteration (~12 ms each, ~12 s)
@@ -569,14 +573,41 @@ def parse_map_answer(text):
     return None
 
 
+def photo(s, phase, ui, max_samples, **tags):
+    """Keep reading while Brian photographs the pose; Enter ends it. Logs the pose the photo shows.
+
+    Zero offsets come from these photos vs. sim renders (Brian, 2026-11-09), with the readback logged at each
+    photo as the firmware angle. The logged pose is the per-joint median of the last STILL_CHECK_TAIL good reads
+    before Enter: reads that had time to refresh. Nothing is commanded here.
+    """
+    reads = []
+    for _ in range(max_samples):
+        reads.append(s.tick(phase, **tags))
+        if ui["stop"]():
+            break
+    else:
+        s.event("photo_cap", phase=phase, samples=max_samples, **tags)  # logging stops; the pose is still held
+    good = [r["deg"] for r in reads[-STILL_CHECK_TAIL:] if r["ok"]]
+    pose = {jid: round(statistics.median(g[i] for g in good), 3) for i, jid in enumerate(READ_ORDER)} if good else None
+    s.event("photo_pose", phase=phase, deg=pose, reads=len(good), **tags)
+
+
 def run_map(s, args, ui):
     """Wiggle one xgolib joint id at a time; Brian says which physical leg/joint moved and where the foot went.
 
     Before any policy deployment (Brian, 2026-11-07): the sim-joint <-> xgolib-id mapping stays # MEASURE:
     until this run confirms it; Claude then locks it in a tested config.
+
+    --hold (zero offsets, Brian 2026-11-09): photograph the boot pose first, then hold each joint at
+    +amp until Enter for its photo, and answer the foot direction while it is still held. Never 0 deg,
+    never minus: a joint without +amp of room is skipped.
     """
     answers = {}
     try:
+        if args.hold:
+            print()
+            print("Photograph the boot pose now (nothing is commanded yet). Press Enter when done.")
+            photo(s, "boot_photo", ui, args.hold_max_samples)
         s.adopt()
         s.event("motor_speed", speed=args.speed)
         s.link.speed(args.speed)
@@ -586,6 +617,10 @@ def run_map(s, args, ui):
                 s.event("skip", joint=jid, reason="no room for the wiggle inside the safety band", room=s.room(jid))
                 print(f"skip joint {jid}: no room for a {args.amp_deg} deg wiggle")
                 continue
+            if args.hold and sign != 1:
+                s.event("skip", joint=jid, reason="no room above for the +amp photo hold", room=s.room(jid))
+                print(f"skip joint {jid}: no room for a +{args.amp_deg:g} deg hold")
+                continue
             while True:
                 print(f"\nJoint {jid}: {args.wiggles} wiggles of {args.amp_deg:g} deg. Watch which foot moves, and where.")
                 tags = {"joint": jid}
@@ -593,6 +628,11 @@ def run_map(s, args, ui):
                 for _ in range(args.wiggles):
                     s.check_mover(s.segment("up", {jid: s.hold[jid] + sign * args.amp_deg}, args.samples, **tags), jid)
                     s.segment("down", {jid: s.hold[jid]}, args.samples, **tags)
+                if args.hold:
+                    held = s.hold[jid] + args.amp_deg
+                    s.check_mover(s.segment("photo_settle", {jid: held}, PRE_SAMPLES, **tags), jid)
+                    print(f"Joint {jid} is held at +{args.amp_deg:g} deg. Photograph it, then press Enter.")
+                    photo(s, "joint_photo", ui, args.hold_max_samples, **tags)
                 answer = None
                 while answer is None:
                     answer = parse_map_answer(ui["prompt"](
@@ -600,6 +640,8 @@ def run_map(s, args, ui):
                         "hip (out/in) thigh (fwd/back) calf (fwd/back); r = wiggle again, s = skip: "))
                     if answer is None:
                         print("  not understood, e.g. 'fl thigh fwd'")
+                if args.hold:
+                    s.segment("photo_release", {jid: s.hold[jid]}, PRE_SAMPLES, **tags)  # back to the boot pose
                 if answer == "r":
                     continue
                 if answer == "s":
@@ -716,6 +758,9 @@ def build_parser():
     mp.add_argument("--wiggles", type=int, default=MAP_WIGGLES)
     mp.add_argument("--samples", type=int, default=STEP_SAMPLES)
     mp.add_argument("--speed", type=int, default=MOTOR_SPEED_MAX)
+    mp.add_argument("--hold", action="store_true",
+                    help="photos for zero offsets: boot pose first, then each joint held at +amp until Enter")
+    mp.add_argument("--hold-max-samples", type=int, default=PHOTO_MAX_SAMPLES)
     pa = sub.add_parser("passive", help="torque off on one leg; move it by hand")
     pa.add_argument("--leg", type=int, choices=[1, 2, 3, 4], required=True)
     pa.add_argument("--max-samples", type=int, default=PASSIVE_MAX_SAMPLES)
@@ -755,6 +800,8 @@ def validate(args):
         sys.exit("sine periods need at least 4 samples")
     if getattr(args, "wiggles", 1) < 1:
         sys.exit("--wiggles must be >= 1")
+    if getattr(args, "hold_max_samples", 1) < 1:
+        sys.exit("--hold-max-samples must be >= 1")
     if getattr(args, "read_every", 0) < 0:
         sys.exit("--read-every must be >= 0")
     if args.test == "gait" and not 0 < abs(args.gait_step) <= GAIT_STEP_MAX:

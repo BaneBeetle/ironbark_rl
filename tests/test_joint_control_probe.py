@@ -313,6 +313,54 @@ def test_map_flags_two_ids_named_as_the_same_joint(tmp_path):
     assert summary["duplicates"] == {"fr calf": [11, 12]}
 
 
+def run_map_hold(tmp_path, argv, link, answers, stop=lambda: True, at_prompt=None):
+    replies = iter(answers)
+
+    def prompt(message):
+        if at_prompt is not None:
+            at_prompt.append(dict(link.target))  # where every servo is driving while Brian answers
+        return next(replies)
+
+    code = probe.main(["--out-dir", str(tmp_path), "map", "--hold"] + argv, link=link,
+                      ui={"prompt": prompt, "stop": stop})
+    (log,) = tmp_path.glob("joint_control_map_*.jsonl")
+    return code, [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def test_map_hold_photos_the_boot_pose_then_each_joint_at_plus_amp(tmp_path):
+    link, at_prompt = FakeLink(start={11: 19.3, 12: 39.4}, limits=(-66.0, 93.0)), []  # boot angles inside the band
+    code, rows = run_map_hold(tmp_path, ["--joints", "11,12", "--samples", "5", "--wiggles", "1"], link,
+                              ["fl calf fwd", "fl thigh fwd"], at_prompt=at_prompt)
+    assert code == 0
+    photos = [r for r in rows if r.get("name") == "photo_pose"]
+    assert [(p["phase"], p.get("joint")) for p in photos] == [("boot_photo", None), ("joint_photo", 11), ("joint_photo", 12)]
+    first_cmd = next(i for i, r in enumerate(rows) if r.get("type") == "sample" and r["cmd"])
+    assert rows.index(photos[0]) < first_cmd  # the boot photo comes before anything is commanded
+    assert photos[0]["deg"]["11"] == pytest.approx(19.3) and photos[0]["deg"]["12"] == pytest.approx(39.4)
+    assert photos[1]["deg"]["11"] == pytest.approx(29.3, abs=0.05)  # +10 for its own photo
+    assert photos[2]["deg"]["12"] == pytest.approx(49.4, abs=0.05)
+    assert photos[2]["deg"]["11"] == pytest.approx(19.3, abs=0.05)  # 11 went back to the boot pose first
+    assert at_prompt[0][11] == pytest.approx(29.3) and at_prompt[1][12] == pytest.approx(49.4)  # still held
+    released = [r["cmd"]["deg"] for r in rows if r.get("phase") == "photo_release" and r["cmd"]]
+    assert released == [[pytest.approx(19.3)], [pytest.approx(39.4)]]
+
+
+def test_map_hold_never_goes_minus(tmp_path):
+    link = FakeLink(start={13: 30.0})  # limits +-40, margin 3: 7 deg of room above, so no +10 hold
+    code, rows = run_map_hold(tmp_path, ["--joints", "13", "--samples", "5"], link, [])
+    assert code == 0
+    assert [r["reason"] for r in rows if r.get("name") == "skip"] == ["no room above for the +amp photo hold"]
+    assert set(sent(link, 13)) == {30.0}  # only the adopt and restore of its boot angle
+
+
+def test_map_hold_photo_log_is_capped(tmp_path):
+    code, rows = run_map_hold(tmp_path, ["--joints", "11", "--samples", "5", "--wiggles", "1",
+                                         "--hold-max-samples", "3"], FakeLink(), ["fl calf fwd"], stop=lambda: False)
+    assert code == 0
+    assert [r["phase"] for r in rows if r.get("name") == "photo_cap"] == ["boot_photo", "joint_photo"]
+    assert sum(1 for r in rows if r["type"] == "sample" and r["phase"] == "joint_photo") == 3
+
+
 @pytest.mark.parametrize("text, parsed", [("FL Thigh Fwd", ("fl", "thigh", "fwd")), ("br hip out", ("br", "hip", "out")),
                                           ("fl hip fwd", None), ("xx calf fwd", None), (" s ", "s")])
 def test_parse_map_answer(text, parsed):
