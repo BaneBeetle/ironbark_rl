@@ -19,8 +19,8 @@ Requirements found so far for the runtime that runs a trained policy on the dog.
 - **Never call `calibration()`**: it's the servo calibration register and can corrupt servo zeros (V2 archive, vendor).
 - **Joint map:** verified by Brian (`ironbark_rl/assets/s2_joint_map.py`). `# MEASURE:` each joint's sign and zero offset vs. the sim before deployment.
   - **Don't command all joints to 0°** (Brian, 2026-11-09): it may be unsafe and exceeds the probe's ±15° rule (`MAX_EXCURSION_DEG`).
-  - **Solve the offsets from safe poses, compared against sim renders at the matching angles:** (1) the boot pose, which Brian photographs (firmware 0/48/14 hip/thigh/calf, Brian); (2) each joint's held +10° direction-test pose, with the foot direction answered as in `map`.
-  - **Use the joint readback logged at each photo as the firmware angle.** The no-`reset()` Phase 1 runs (`passive`, `map`) read hip −0.6 on all legs, thigh 39.4/40.0/46.9/45.6 and calf 19.3/19.3/19.8/20.3 (fl/fr/br/bl), not 0/48/14.
+  - **Solve the offsets from safe poses, compared against sim renders at the matching angles:** (1) the boot pose, which Brian photographs; (2) each joint's held +10° direction-test pose, with the foot direction answered as in `map`.
+  - **Use the joint readback logged at each photo as the firmware angle** (Brian, 2026-11-09, via his advisor session: not 0/48/14). The no-`reset()` Phase 1 runs (`passive`, `map`) read hip −0.6 on all legs, thigh 39.4/40.0/46.9/45.6 and calf 19.3/19.3/19.8/20.3 (fl/fr/br/bl), not 0/48/14.
   - **Not built yet:** a hold in the probe's `map` (today it wiggles and returns, and goes −10° if a joint has no room above), and a sim render at given joint angles.
 - **Command all 12 joints together, starting from their measured angles.** The first `motor()` call puts the firmware in joint mode, and every joint then drives to its last joint-mode setpoint, so unsent joints jump (~8° seen). Source: Phase 1 `gait` run.
 - **Round commands to the nearest byte:** xgolib's `conver2u8` truncates (up to 0.62° low). The probe adds half a byte step first (Brian, 2026-11-07).
