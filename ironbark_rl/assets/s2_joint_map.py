@@ -9,8 +9,9 @@ So xgolib legs 1-4 are fl, fr, br, bl (the vendor MJCF's order) and joints 1-3 a
 
 Still open before any policy deployment:
 # MEASURE: the sign and zero offset of each xgolib angle vs. its sim joint angle. The map run recorded
-# no foot directions (every prompt was skipped); rerun `map` answering e.g. "fl thigh fwd", and command
-# 0 deg per joint against the MJCF default pose (docs/s2-model-sources.md).
+# no foot directions (every prompt was skipped). Don't command 0 deg (Brian, 2026-11-09: may be unsafe, and
+# exceeds the probe's +-15 deg rule). Solve from the boot pose and the held +10 deg direction-test poses
+# against sim renders at the matching angles; method in docs/deployment-notes.md.
 """
 
 XGO_ID_TO_SIM_JOINT = {
