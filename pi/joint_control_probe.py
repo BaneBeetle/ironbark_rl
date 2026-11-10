@@ -578,7 +578,8 @@ def photo(s, phase, ui, max_samples, **tags):
 
     Zero offsets come from these photos vs. sim renders (Brian, 2026-11-09), with the readback logged at each
     photo as the firmware angle. The logged pose is the per-joint median of the last STILL_CHECK_TAIL good reads
-    before Enter: reads that had time to refresh. Nothing is commanded here.
+    before Enter: reads that had time to refresh. Nothing is commanded here. If the log fills first, it still
+    waits for Enter: the boot photo must never run into the wiggles while Brian walks round the dog.
     """
     reads = []
     for _ in range(max_samples):
@@ -587,6 +588,7 @@ def photo(s, phase, ui, max_samples, **tags):
             break
     else:
         s.event("photo_cap", phase=phase, samples=max_samples, **tags)  # logging stops; the pose is still held
+        ui["prompt"]("Photo log is full; the pose is still held. Press Enter when done: ")  # blocks: nothing moves
     good = [r["deg"] for r in reads[-STILL_CHECK_TAIL:] if r["ok"]]
     pose = {jid: round(statistics.median(g[i] for g in good), 3) for i, jid in enumerate(READ_ORDER)} if good else None
     s.event("photo_pose", phase=phase, deg=pose, reads=len(good), **tags)

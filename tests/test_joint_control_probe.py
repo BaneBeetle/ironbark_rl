@@ -354,11 +354,23 @@ def test_map_hold_never_goes_minus(tmp_path):
 
 
 def test_map_hold_photo_log_is_capped(tmp_path):
-    code, rows = run_map_hold(tmp_path, ["--joints", "11", "--samples", "5", "--wiggles", "1",
-                                         "--hold-max-samples", "3"], FakeLink(), ["fl calf fwd"], stop=lambda: False)
+    link, writes_at_prompt = FakeLink(), []
+    replies = iter(["", "", "fl calf fwd"])  # Enter after each full photo log, then the answer
+
+    def prompt(message):
+        writes_at_prompt.append(len(link.writes))
+        return next(replies)
+
+    code = probe.main(["--out-dir", str(tmp_path), "map", "--hold", "--joints", "11", "--samples", "5",
+                       "--wiggles", "1", "--hold-max-samples", "3"], link=link,
+                      ui={"prompt": prompt, "stop": lambda: False})
+    (log,) = tmp_path.glob("joint_control_map_*.jsonl")
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
     assert code == 0
     assert [r["phase"] for r in rows if r.get("name") == "photo_cap"] == ["boot_photo", "joint_photo"]
     assert sum(1 for r in rows if r["type"] == "sample" and r["phase"] == "joint_photo") == 3
+    assert writes_at_prompt[0] == 0  # a full boot-photo log still waits for Enter before anything is commanded
+    assert writes_at_prompt[1] == writes_at_prompt[2]  # and a full joint-photo log waits, still held
 
 
 @pytest.mark.parametrize("text, parsed", [("FL Thigh Fwd", ("fl", "thigh", "fwd")), ("br hip out", ("br", "hip", "out")),
