@@ -54,7 +54,28 @@ Requirements found so far for the runtime that runs a trained policy on the dog.
   - **The boot readback repeats:** the start pose of the 12 non-`gait` Phase 1 runs spans calves 17.8–21.3°, thighs 36.9–40.6° (front) and 43.7–46.9° (back), hips −0.4 to −2.3°.
   - **Tools:** the probe's `map --hold` photographs the boot pose before anything is commanded, then holds each joint at +10° until Enter, with the foot direction answered while held. It logs a `photo_pose` event with the readback at each photo. A joint without +10° of room is skipped: never minus, never 0°. Every joint had 15° of room both ways from the boot pose in the `map` run. `tools/render_pose.py --deg fl_thigh=67.3` renders the sim at given joint angles (sim degrees, orthographic left/right/front/back views).
   - **Matching: measure link angles in each photo and compare with the same angles in the sim** (Brian, 2026-11-09, via his advisor session: "Yes, measure"; the other option was by eye against renders).
-  - **Open (Brian's call):** which lines and which reference define each measured angle.
+  - **Reference: the body line** (Brian, 2026-11-09: "Yes, body line"; the other option was vertical). In practice, the line through the front and rear hip-pitch screws, which the MJCF puts at the same height.
+  - **Thigh and calf offsets from the boot photos** (`tools/photo_offsets.py`, 2026-11-09). Firmware − sim, deg (sign +1):
+
+    | Leg | Thigh | Calf |
+    |---|---|---|
+    | fl | +0.4 | −0.5 |
+    | fr | +0.2 | −2.6 |
+    | br | +3.5 | −0.2 |
+    | bl | +4.2 | +0.4 |
+
+    - **Method.** A 3D fit to the hip screw, knee screw and foot centre of each near leg. It fits the camera pose per photo, all eight angles and the foot's depth.
+    - **Validation.** The fit is best at a 26 mm-equivalent lens (the iPhone main camera), with 0.3 px rms. Read flat, the front calves came out ~20 % shorter than the rear ones on both sides. The cause: the phone was ~31 cm away and the foot sits deeper than the screws.
+    - **Uncertainty (1 sd per value), by source:**
+      - point placement (2 px): 0.3–1.0°;
+      - the lens (24–28 mm): ≤ 0.5°;
+      - the readback: up to 0.9° if the dog was power-cycled between the photos and the `map --hold` run. The photos have no readback of their own; the numbers use the readback from that run's boot_photo phase.
+      - a front/rear hip difference: a 3° difference would bias a side by up to 1.8° but raise the fit error to ~1 px, so the real 0.3 px bounds it.
+    - **The joint-limit guesses were off by 6–10°** (thigh −6, calf −5.5).
+  - **Hips: not measured.** The front photo was taken from ~30° above.
+    - Fitting the camera rotation plus the two front hips to 8 straight edges gives offsets of −1.3 to −3.4° (fl) and −1.7 to −3.4° (fr) with all edges.
+    - Dropping any one body edge moves fl by up to 9°. That isn't usable at the ±2° the sensitivity tests call for.
+    - Open (Brian's call): how to measure the hips.
 - **Command all 12 joints together, starting from their measured angles.** The first `motor()` call puts the firmware in joint mode, and every joint then drives to its last joint-mode setpoint, so unsent joints jump (~8° seen). Source: Phase 1 `gait` run.
 - **Round commands to the nearest byte:** xgolib's `conver2u8` truncates (up to 0.62° low). The probe adds half a byte step first (Brian, 2026-11-07).
 - **Build `XGO_DOG(port, 115200, version="xgomini")` directly.** The `XGO()` factory (which `motor_controller.py` uses) calls `reset()`, which moves the dog.
