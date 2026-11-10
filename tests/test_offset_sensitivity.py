@@ -20,6 +20,19 @@ def test_sample_errors_bounds_shape_and_repeatability():
     assert torch.count_nonzero(osens.sample_errors(8, 12, 0.0)) == 0  # M = 0: the official conditions
 
 
+NAMES = [f"{leg}_{part}_joint" for leg in ("fl", "fr", "br", "bl") for part in ("hip", "thigh", "calf")]
+
+
+def test_shared_errors_hit_every_joint_of_one_type_exactly():
+    e = osens.shared_errors(4, NAMES, "thigh", -5.0)
+    thighs = [i for i, n in enumerate(NAMES) if "_thigh_" in n]
+    assert e.shape == (4, 12)
+    assert torch.allclose(e[:, thighs], torch.full((4, 4), math.radians(-5.0)))
+    assert torch.count_nonzero(e) == 16  # 4 dogs x 4 thighs, nothing else
+    with pytest.raises(ValueError):
+        osens.shared_errors(4, NAMES, "knee", 5.0)
+
+
 def fake_env(num_envs=3, num_joints=12):
     default = torch.full((num_envs, num_joints), 0.5)
     term = SimpleNamespace(_offset=default.clone(), _target_ids=slice(None))  # the action's copy, as in mjlab
