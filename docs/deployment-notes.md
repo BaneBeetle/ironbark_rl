@@ -36,6 +36,21 @@ Requirements found so far for the runtime that runs a trained policy on the dog.
     | 10° | +160 % | +146 % | 21 | +3.8 % | +16 % |
 
     At ±2° the seed ranges still overlap M = 0's. From ±3° up they don't. Random per-joint errors only: a shared error per joint type (e.g. every thigh off by the same amount) isn't tested. The policy was trained without an observation-side bias. Raw results: `IRONBARK_RUNS/offset_sensitivity/`.
+  - **The same error on every joint of one type** (`--shared`, same setup). This is the error an offset estimated per joint type, e.g. from the limits, would have. Sim angles: + is foot back for thighs and calves, foot inward for hips. Change vs M = 0, mean of seeds:
+
+    | Shared error | Planar err | Yaw err | Falls (of 768) |
+    |---|---|---|---|
+    | thighs +3° / −3° | +40 % / +25 % | +10 % / +4 % | 0 / 0 |
+    | thighs +5° / −5° | +88 % / +72 % | +22 % / +20 % | 0 / 0 |
+    | thighs +10° / −10° | +261 % / +206 % | +114 % / +118 % | 26 / 0 |
+    | calves +3° / −3° | +28 % / +12 % | +9 % / 0 % | 0 / 0 |
+    | calves +5° / −5° | +62 % / +40 % | +18 % / +6 % | 0 / 0 |
+    | calves +10° / −10° | +181 % / +136 % | +74 % / +47 % | 19 / 0 |
+    | hips +3° / −3° | +12 % / +8 % | +52 % / +38 % | 0 / 0 |
+    | hips +5° / −5° | +48 % / +16 % | +130 % / +89 % | 1 / 0 |
+    | hips +10° / −10° | +321 % / +43 % | +444 % / +233 % | 527 / 0 |
+
+    A shared ±3° already costs more than a random ±3° per joint. The limits' slack is ±10° for thighs, ±2.5° for calves and ±3.4° for hips.
   - **The boot readback repeats:** the start pose of the 12 non-`gait` Phase 1 runs spans calves 17.8–21.3°, thighs 36.9–40.6° (front) and 43.7–46.9° (back), hips −0.4 to −2.3°.
   - **Tools:** the probe's `map --hold` photographs the boot pose before anything is commanded, then holds each joint at +10° until Enter, with the foot direction answered while held. It logs a `photo_pose` event with the readback at each photo. A joint without +10° of room is skipped: never minus, never 0°. Every joint had 15° of room both ways from the boot pose in the `map` run. `tools/render_pose.py --deg fl_thigh=67.3` renders the sim at given joint angles (sim degrees, orthographic left/right/front/back views).
   - **Matching: measure link angles in each photo and compare with the same angles in the sim** (Brian, 2026-11-09, via his advisor session: "Yes, measure"; the other option was by eye against renders).
