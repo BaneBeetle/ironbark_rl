@@ -86,11 +86,18 @@ def pin_commands(env, commands: np.ndarray) -> None:
     base.scene["robot"].write_root_link_velocity_to_sim(torch.zeros(len(commands), 6, device=base.device))
 
 
-def rollouts(task: str, checkpoints: list[Path], episodes_per_command: int, seconds: float, seed: int):
-    """Yield (checkpoint, per-step arrays) for each checkpoint, reusing one env (building it is the slow part)."""
+def rollouts(task: str, checkpoints: list[Path], episodes_per_command: int, seconds: float, seed: int,
+             env_hook=None):
+    """Yield (checkpoint, per-step arrays) for each checkpoint, reusing one env (building it is the slow part).
+
+    env_hook(env), if given, runs once after the env is built (e.g. tools/offset_sensitivity.py's joint-frame
+    error). Without it, the conditions are the official scoreboard's.
+    """
     grid = np.asarray(metrics.COMMAND_GRID, dtype=float)
     commands = np.repeat(grid, episodes_per_command, axis=0)  # dog i runs grid[i // episodes_per_command]
     env, cfg = make_pinned_command_env(task, commands, seed)
+    if env_hook is not None:
+        env_hook(env)
     base, robot = env.unwrapped, env.unwrapped.scene["robot"]
     scale = cfg.actions[JOINT_ACTION].scale
     default_q = robot.data.default_joint_pos
@@ -164,9 +171,9 @@ def markdown_table(result: dict) -> str:
 
 
 def evaluate_many(task: str, checkpoints: list[Path], episodes_per_command: int = EPISODES_PER_COMMAND,
-                  seconds: float = EVAL_SECONDS, seed: int = EVAL_SEED) -> list[dict]:
+                  seconds: float = EVAL_SECONDS, seed: int = EVAL_SEED, env_hook=None) -> list[dict]:
     results = []
-    for checkpoint, data in rollouts(task, checkpoints, episodes_per_command, seconds, seed):
+    for checkpoint, data in rollouts(task, checkpoints, episodes_per_command, seconds, seed, env_hook):
         result = score(data, episodes_per_command)
         result.update(
             scoreboard_version=metrics.SCOREBOARD_VERSION, task=task, checkpoint=str(checkpoint),
