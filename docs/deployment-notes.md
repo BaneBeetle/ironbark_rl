@@ -24,6 +24,18 @@ Requirements found so far for the runtime that runs a trained policy on the dog.
   - **Prior to check, not a measurement** (Brian, 2026-11-09, via his advisor session): in the 2026-11-07 `map` run "it actually went the correct direction, which is forward, not backwards." It isn't per joint, hips don't move fore/aft, and `map` goes −10° when a joint has no room above, so it pins no sign. Record each joint's direction.
   - **Fuller recollection, still not a measurement** (Brian, 2026-11-09, via his advisor session, two days after the run, not typed at the prompt): "I remember very clearly that the test, the servos or the legs went forward towards the head, all in good direction." "The four hips moved outwards, all of them." The `map` log shows every joint was commanded +10.0, so this covers all 12: firmware + moves thighs and calves toward the head and hips outward. In the sim (forward kinematics, three poses), + moves the foot back for thighs and calves and inward for all four hips. If the recollection holds, every joint's sign is −1. Each wiggle went +10° and back twice, so the out-move and the return are easy to swap in memory.
   - **Signs, from the `map --hold` run** (Brian, 2026-11-09; `joint_control_map_20261110-004750.jsonl`): "Calf and Thighs move back, and hips move outward. confirmed". Only fl (11, 12, 13) was held at +10°, and its answers were skipped at the prompt. He stopped the run during 21's wiggles: "all other joints move the same pattern". With the sim's kinematics, that makes the sign +1 for thighs and calves and −1 for hips (`XGO_SIGN` in `s2_joint_map.py`). The recollection above was wrong for thighs and calves and right for hips. The zero offsets are still open.
+  - **How much zero-offset error costs, in sim** (`tools/offset_sensitivity.py`, 2026-11-09, Brian: "Yes, run it"). EXP-020's three seeds on the frozen scoreboard; each dog's joint frame is off by a fixed error, uniform in ±M per joint. Mean of seeds, change vs M = 0 (which reproduces the official score):
+
+    | ±M | Planar err | Yaw err | Falls (dogs of 768) | Joint-target rate | CoT |
+    |---|---|---|---|---|---|
+    | 0° | 0.0317 | 0.0909 | 0 | 2.433 | 1.53 |
+    | 2° | +8.6 % | +7.5 % | 0 | +0.1 % | +6.4 % |
+    | 3° | +19 % | +17 % | 0 | +0.1 % | +8.5 % |
+    | 5° | +49 % | +44 % | 1 | +0.5 % | +13 % |
+    | 7° | +87 % | +79 % | 2 | +1.3 % | +13 % |
+    | 10° | +160 % | +146 % | 21 | +3.8 % | +16 % |
+
+    At ±2° the seed ranges still overlap M = 0's. From ±3° up they don't. Random per-joint errors only: a shared error per joint type (e.g. every thigh off by the same amount) isn't tested. The policy was trained without an observation-side bias. Raw results: `IRONBARK_RUNS/offset_sensitivity/`.
   - **The boot readback repeats:** the start pose of the 12 non-`gait` Phase 1 runs spans calves 17.8–21.3°, thighs 36.9–40.6° (front) and 43.7–46.9° (back), hips −0.4 to −2.3°.
   - **Tools:** the probe's `map --hold` photographs the boot pose before anything is commanded, then holds each joint at +10° until Enter, with the foot direction answered while held. It logs a `photo_pose` event with the readback at each photo. A joint without +10° of room is skipped: never minus, never 0°. Every joint had 15° of room both ways from the boot pose in the `map` run. `tools/render_pose.py --deg fl_thigh=67.3` renders the sim at given joint angles (sim degrees, orthographic left/right/front/back views).
   - **Matching: measure link angles in each photo and compare with the same angles in the sim** (Brian, 2026-11-09, via his advisor session: "Yes, measure"; the other option was by eye against renders).
