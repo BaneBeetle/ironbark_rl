@@ -32,17 +32,22 @@ MOTOR_SPEED_RANGE = (1, 255)  # vendor: motor_speed(0..255), 0 becomes 1
 XGOLIB_RPY_PER_DEG = 3.14 / 180  # vendor: read_imu() roll/pitch/yaw = float deg / 180 * 3.14 (not math.pi)
 IMU_BLOCK_LEN = 9  # vendor: accel xyz (m/s^2), gyro xyz (int16 / 16.4), roll/pitch/yaw (see above)
 
-# MEASURE: M-25 (gate). body = IMU_GYRO_TO_BODY @ board for the gyro: a right-handed signed permutation, from the
-# gyro's own turns (tools/imu_axes_report.py on an `imu-axes` probe log). None until measured: no policy without it.
-IMU_GYRO_TO_BODY = None
-# MEASURE: M-25. body = IMU_ACCEL_TO_BODY @ board for the accel, kept in the board's sign convention (interfaces §4:
-# "raw from the board"). Its own map: on 2026-12-31 the accel and the gyro didn't share axes. Telemetry only.
-IMU_ACCEL_TO_BODY = None
-# MEASURE: M-3 (gate). rad/s per xgolib gyro unit. pi/180 if xgolib's /16.4 makes deg/s; 1.0 if V2's rad/s.
-GYRO_TO_RPS = None
-# MEASURE: M-25 (gate). Body ZYX roll and pitch from the board's: (which board angle, sign), e.g. ("roll", 1).
-BODY_ROLL_FROM = None
-BODY_PITCH_FROM = None
+# The IMU calibration below is measured (M-3, M-25): Brian's hand-moved `imu-axes` run of 2026-12-31, accepted by him
+# ("Accept the run"), docs/measurements/joint_control_imu-axes_20261231-214218.jsonl, read by tools/imu_axes_report.py.
+# Re-measure if the board is remounted or the firmware changes.
+# body = IMU_GYRO_TO_BODY @ board: the gyro is forward-right-down. From the gyro's own turns: nose down, left down,
+# 90 deg CCW (each sign agreed with the expected body axis).
+IMU_GYRO_TO_BODY = ((1, 0, 0), (0, -1, 0), (0, 0, -1))
+# body = IMU_ACCEL_TO_BODY @ board, kept in the board's sign convention (interfaces §4: "raw from the board"; its
+# example reads z -9.7 at rest): the accel reports the gravity vector on the body's own axes, (-0.15, 0.27, -9.81)
+# m/s^2 at rest. Not the gyro's map. Telemetry only: the policy's gravity comes from roll/pitch.
+IMU_ACCEL_TO_BODY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+# rad/s per xgolib gyro unit: deg/s (the turns gave 0.0180 and 0.0161 rad/s per unit; pi/180 = 0.0175).
+GYRO_TO_RPS = math.pi / 180
+# Body ZYX roll and pitch are the board's own, same sign: 0.96 (roll) and 1.03 (pitch) of the accel's tilt, measured
+# from the still stretch. The board's angles lag ~100 ms and spike ~8 % of the time (progress.md, 2026-12-31).
+BODY_ROLL_FROM = ("roll", 1)
+BODY_PITCH_FROM = ("pitch", 1)
 
 
 class BoardError(RuntimeError):

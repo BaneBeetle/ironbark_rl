@@ -96,9 +96,46 @@ def test_motor_speed_range():
         b.set_motor_speed(0)
 
 
-def test_imu_calibration_is_missing_until_measured():
-    with pytest.raises(bd.MeasureMissing):
-        bd.ImuCalibration.from_config()
+def test_imu_calibration_is_missing_while_any_constant_is_unmeasured(monkeypatch):
+    for name in ("IMU_GYRO_TO_BODY", "IMU_ACCEL_TO_BODY", "GYRO_TO_RPS", "BODY_ROLL_FROM", "BODY_PITCH_FROM"):
+        with monkeypatch.context() as m:
+            m.setattr(bd, name, None)
+            with pytest.raises(bd.MeasureMissing, match=name):
+                bd.ImuCalibration.from_config()
+
+
+IMU_AXES_LOG = Path(__file__).resolve().parents[1] / "docs/measurements/joint_control_imu-axes_20261231-214218.jsonl"
+
+
+@pytest.mark.skipif(not IMU_AXES_LOG.exists(), reason="the 2026-12-31 imu-axes log isn't in this checkout")
+def test_the_measured_calibration_reads_brians_hand_tilts_and_turn_the_right_way():
+    """On the run it came from: gravity from the board's roll/pitch matches the accel's, and the gyro integrates to
+    the tilts and the turn with the right body signs (body x forward, y left, z up)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import imu_axes_report as rep
+
+    cal = bd.ImuCalibration.from_config()
+    phases, _ = rep.load(IMU_AXES_LOG)
+    clean = {p: [(t, v) for t, v in rep.fresh(rows) if not rep.is_railed(v)] for p, rows in phases.items()}
+    for step in ("nose_down", "left_down"):
+        b = rep.hold(clean[step])
+        g_board = io.projected_gravity(*cal.roll_pitch_rad(b))  # (3,) unit, what the policy sees
+        g_accel = cal.accel_body_mps2(b) / np.linalg.norm(b[0:3])  # (3,) unit gravity vector, body
+        assert np.degrees(np.arccos(np.clip(g_board @ g_accel, -1, 1))) < 3.0, step  # zero offsets ~1.4 deg
+    assert io.projected_gravity(*cal.roll_pitch_rad(rep.hold(clean["nose_down"])))[0] > 0.3  # nose down: +x
+    assert io.projected_gravity(*cal.roll_pitch_rad(rep.hold(clean["left_down"])))[1] > 0.15  # left down: +y
+    bias = np.median([v[3:6] for _, v in clean["still"]], axis=0)
+
+    def turned_deg(step, axis):
+        rows = clean[step]
+        t = np.array([r[0] for r in rows])
+        w = np.array([cal.gyro_body_rps(np.concatenate([v[0:3], v[3:6] - bias, v[6:9]]))[axis] for _, v in rows])
+        return math.degrees(float(np.sum(0.5 * (w[1:] + w[:-1]) * np.diff(t))))
+
+    assert turned_deg("nose_down", 1) > 10.0  # nose down: + about body y
+    assert turned_deg("left_down", 0) < -5.0  # left side down: - about body x
+    assert 60.0 < turned_deg("yaw_ccw_90", 2) < 120.0  # ~90 deg CCW: + about body z
+    assert -120.0 < turned_deg("yaw_cw_90", 2) < -60.0
 
 
 def test_imu_calibration_maps_board_to_body():
