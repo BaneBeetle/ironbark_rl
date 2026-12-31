@@ -17,7 +17,7 @@
   - a shared hip error of +3° adds +52 % yaw error;
   - a shared hip error of +10° makes 527 of 768 dogs fall.
 
-**Pi runtime** (`pi/ironbark_runtime/`, built to `docs/architecture/`; 1520 lines; 68 runtime tests, 300 in the default suite, all passing):
+**Pi runtime** (`pi/ironbark_runtime/`, built to `docs/architecture/`; 1561 lines; 71 runtime tests, 303 in the default suite, all passing):
 - **Pieces:**
   - policy I/O and the ONNX policy;
   - the board adapter (the only xgolib importer, hash-pinned, all-12 nearest-byte writes, unlogged calls blocked);
@@ -27,11 +27,16 @@
 - **Deploy:** `tools/deploy_runtime.py`.
 - **Obs parity, PC half:** the Pi's obs rebuilds the sim's to 1.8e-6. Byte-rounded readback stays within 0.0054 rad. The ONNX matches the torch actor to 1.1e-6.
 - **Finding: the sim's gyro is turned 180° about z** (its IMU site is on `base_model`). The policy trained on `(−wx, −wy, +wz)`, and the Pi feeds it the same.
-- **POLICY is refused until** M-3/M-25 set the IMU axes, `VELOCITY_TTL_MAX` is set, and onnxruntime is on the Pi.
+- **POLICY is refused until** M-3/M-25 set the IMU axes and onnxruntime is on the Pi.
 - **Gaps logged for the Oracle:** [runtime/oracle-questions.md](runtime/oracle-questions.md).
 - **Clamps vs the trained policy, in sim** (EXP-020-s43, noise off, 0 falls):
   - targets past `MOTOR_LIMIT` − 3° on ≤ 0.34 % of ticks per joint;
   - steps over 12°/tick on ≤ 2.8 % of steps, mostly calves.
+
+**Brian's calls, 2026-12-31** (relayed by his advisor session; his words: "Yes, send all 3"):
+- **`VELOCITY_TTL_MAX` = 25 ticks (0.5 s).** Reason: at a 0.3 m/s walk, the dog goes at most 15 cm blind if the sender goes quiet. It sits above the PC's default ttl (15) and below the 1 s lost-stream alarm (50). Logged as answered on the Oracle list (Q1).
+- **onnxruntime: OK to install** in the Pi's `~/ironbark/.venv`. Not done yet: the Pi is offline.
+- **Step clamp: keep 12°/tick for the first feet-in-the-air test only**, not as a permanent value. Reason: the feet are off the ground, so nothing can fall, and servo strain is his top priority. Afterwards, look at how often the clamp fired. The runtime now counts that per joint, step and margin clamps kept apart, by write source: `--log` rows list the joints each clamp moved, and the stop summary prints the totals.
 
 **Stand sessions (Brian runs every one):**
 1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
@@ -40,10 +45,8 @@
 4. The feet-in-the-air policy test.
 
 **Open (Brian):**
-- `VELOCITY_TTL_MAX` (rec 25).
-- OK to `pip install onnxruntime` in the Pi's `.venv`.
-- The step clamp for the first policy test.
-- The Pi was offline on 2026-12-31 ("No route to host"). The new probe and the runtime are not deployed yet.
+- Idea for Brian, from his advisor (not decided): train with the 12°/tick clamp in sim, parent EXP-020, since the policy never saw it. Hypothesis and go/no-go are his.
+- The Pi was offline on 2026-12-31 ("No route to host"). The new probe, the runtime and onnxruntime are not on it yet.
 
 **Interview talking point:** the parity test caught a frame bug that no scoreboard would. The sim's IMU is mounted turned around, so the policy learned on negated roll and pitch rates. A "correct" body-frame gyro on the dog would have handed it roll and pitch rates with the opposite sign to everything it trained on (untested on hardware).
 
