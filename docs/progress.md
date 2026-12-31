@@ -49,6 +49,10 @@
   - current filter: 4.9–5.8 % / 99.6–99.9 %;
   - reject any axis at an int16 rail: 0.17–0.27 % / 99.6–99.9 %;
   - rails plus |a| within 0.5–1.5 g: 0 % / 99.1–99.8 %.
+- **After a power cycle the IMU reads normally** (`…-214036.jsonl`). This was a 300-read still check, run by Claude under Brian's one-time OK ("Yes, this once"), on battery with the charger unplugged, the dog standing on the table untouched. It sent no joint commands and stopped at the first tilt prompt.
+  - 0 % of fresh blocks pinned. |a| = 1.00–1.01 g (p0.1–p99.9), accel median (−0.15, 0.27, −9.81), gyro median (−0.73, 0.06, 0.18): the same as 2026-11-08.
+  - Roll/pitch medians −0.4° / −1.5°, and yaw steady. All 299 blocks that pass the current filter also pass the rails + 0.5–1.5 g rule.
+  - So the fault came and went between boots. Whether the charger matters is the next check (Brian's).
 
 **Stand sessions (Brian runs every one):**
 1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
