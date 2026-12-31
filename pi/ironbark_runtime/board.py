@@ -12,8 +12,8 @@ It wraps the calls a probe has logged, hides their quirks, and blocks the rest u
   matches policy_io's.
 
 The xgolib facts are the probe's (pi/joint_control_probe.py, checked against the Pi's xgolib 1.1.10 source
-2026-11-07). Board -> body IMU conversion lives in ImuCalibration below; its constants are MEASURE (M-3, M-25)
-and raise until measured.
+2026-11-07). Board -> body IMU conversion lives in ImuCalibration below; its constants were measured on 2026-12-31
+(M-3, M-25) and raise MeasureMissing if set back to None.
 
 Written by Claude (2026-12-30).
 """

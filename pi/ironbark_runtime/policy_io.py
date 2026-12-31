@@ -98,7 +98,8 @@ def sim_rad_to_fw(sim_rad):
 def projected_gravity(roll_rad, pitch_rad):
     """Unit gravity in the body frame from ZYX roll and pitch, as the sim's projected_gravity term gives it.
 
-    MEASURE: that the board's roll and pitch are ZYX angles about body x and y with these signs (M-25, gate).
+    Measured (M-25, 2026-12-31): with board.py's BODY_ROLL_FROM / BODY_PITCH_FROM, this matches the accel's gravity
+    within 0.7 deg on Brian's hand tilts (tests/test_runtime_board.py).
     """
     sr, cr = math.sin(roll_rad), math.cos(roll_rad)  # roll about body x
     sp, cp = math.sin(pitch_rad), math.cos(pitch_rad)  # pitch about body y
