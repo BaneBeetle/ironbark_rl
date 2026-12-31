@@ -434,3 +434,23 @@ def test_imu_without_flag_never_touches_0x61(tmp_path):
 def test_set_imu_mode_accepts_only_0():
     with pytest.raises(SystemExit):
         probe.main(["imu", "--set-imu-mode", "1"], link=imu_fake())
+
+
+def test_imu_axes_only_reads_and_logs_every_step(tmp_path):
+    link = imu_fake(state_values=(0,))
+    n_steps = len(probe.IMU_AXES_STEPS)
+    presses = iter(([False] * 2 + [True]) * n_steps)  # each hand-moved step: 3 reads, then Enter
+    code, rows = run(tmp_path, ["imu-axes", "--still-reads", "5"], link, stop=lambda: next(presses))
+    imu = [r for r in rows if r["type"] == "imu" and r["call"] == "read_imu"]
+    assert code == 0 and link.writes == []
+    assert sum(r["phase"] == "still" for r in imu) == 5
+    for phase, _ in probe.IMU_AXES_STEPS:
+        assert sum(r["phase"] == phase for r in imu) == 3
+    assert [r["phase"] for r in rows if r.get("name") == "step_start"] == [p for p, _ in probe.IMU_AXES_STEPS]
+
+
+def test_imu_axes_refuses_when_self_stabilization_is_on(tmp_path):
+    link = imu_fake(state_values=(1,))
+    code, rows = run(tmp_path, ["imu-axes", "--still-reads", "5"], link)
+    assert code == 1 and "self-stabilization" in rows[-1]["error"]
+    assert not [r for r in rows if r["type"] == "imu" and r["call"] == "read_imu"]

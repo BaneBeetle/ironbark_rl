@@ -8,6 +8,7 @@ all four feet off the ground, motor_controller stopped, a hand on the power swit
   cd ~/ironbark && .venv/bin/python joint_control_probe.py imu --label still       # IMU refresh rate; no joint commands
   cd ~/ironbark && .venv/bin/python joint_control_probe.py imu-probe               # read-only: 0x61, int16 IMU registers, slow reads
   cd ~/ironbark && .venv/bin/python joint_control_probe.py imu-loop                # IMU in a policy-like loop (holds all 12 joints)
+  cd ~/ironbark && .venv/bin/python joint_control_probe.py imu-axes                # M-3 + M-25: you tilt and turn the dog by hand; read-only
   cd ~/ironbark && .venv/bin/python joint_control_probe.py map                     # wiggle each joint id; you name the leg/joint
   cd ~/ironbark && .venv/bin/python joint_control_probe.py map --hold              # + photos: boot pose, then each joint held at +10 deg
   cd ~/ironbark && .venv/bin/python joint_control_probe.py passive --leg 1         # torque OFF on one leg, move it by hand
@@ -113,6 +114,19 @@ SLOW_IMU_ITERS = 300  # `imu-probe` slow phase: ~30 s, long enough for several ~
 # MEASURE: the actual spacing comes from the logged timestamps.
 SLOW_IMU_PAD_READS = 26
 IMU_LOOP_ITERS = 1500  # `imu-loop`: policy-like iterations (~20 ms each, so ~30 s: still, then tilting)
+# `imu-axes` (M-3, M-25): read_imu() back to back, measured ~4.6 ms each, so 13000 reads is ~60 s, M-3's bias window.
+IMU_AXES_STILL_READS = 13000
+IMU_AXES_MAX_READS = 20000  # per hand-moved step (~90 s); Enter normally ends it first
+# (phase, what Brian does). Each starts on Enter and ends on Enter, so the motion and the hold are both logged.
+IMU_AXES_STEPS = (
+    ("nose_down", "tilt the dog NOSE DOWN about 30 deg, slowly, and hold it there ~3 s"),
+    ("level_1", "bring it back LEVEL and hold ~3 s"),
+    ("left_down", "tilt the dog's LEFT side DOWN about 30 deg (its own left), slowly, and hold ~3 s"),
+    ("level_2", "bring it back LEVEL and hold ~3 s"),
+    ("yaw_ccw_90", "turn the dog (on its stand, flat on the table) 90 deg COUNTER-clockwise seen from above, "
+     "from one table edge to the other, over ~5 s, and hold ~3 s"),
+    ("yaw_cw_90", "turn it back 90 deg CLOCKWISE to the first edge, over ~5 s, and hold ~3 s"),
+)
 PASSIVE_MAX_SAMPLES = 20000  # `passive`: upper bound; Enter ends it earlier
 SINE_PERIODS = "200,100,50,25"  # sine periods in samples; the analysis converts to Hz with the logged clock
 SINE_CYCLES = 3  # cycles per period: enough to fit gain and phase
@@ -453,6 +467,37 @@ def run_imu_loop(s, args, ui):
         s.restore()
 
 
+def run_imu_axes(s, args, ui):
+    """M-3 (gyro unit and bias) and M-25 (IMU axes and roll/pitch signs vs. the sim's body frame). Read-only.
+
+    No joint commands: the firmware keeps its boot pose. Brian tilts and turns the whole dog by hand, on its
+    stand, while read_imu() runs back to back. First a still, level stretch (bias, level gravity), then the
+    IMU_AXES_STEPS, each from Enter to Enter. tools/imu_axes_report.py turns the log into the board -> body
+    axis map, the gyro unit (90 deg turns against the integrated gyro and the yaw change) and the bias.
+    Refuses to run if the firmware's self-stabilization (0x61) is on: it would move the legs on a tilt.
+    """
+    state = imu_call(s, "imu_state", "read_0x61", s.link.imu_state)
+    s.event("imu_state", values=[state])
+    if state != 0:
+        raise ProbeError(f"register 0x61 reads {state}: self-stabilization may move the legs when you tilt the dog")
+    print(f"Dog LEVEL on its stand, hands off: {args.still_reads} reads (~1 min). Press Enter to start.")
+    ui["prompt"]("")
+    for i in range(args.still_reads):
+        imu_call(s, "still", "read_imu", s.link.imu_block, i=i)
+    for phase, what in IMU_AXES_STEPS:
+        ui["prompt"](f"Next: {what}. Press Enter, then do it; press Enter again when done. ")
+        s.event("step_start", phase=phase)
+        for i in range(args.max_reads):
+            imu_call(s, phase, "read_imu", s.link.imu_block, i=i)
+            if ui["stop"]():
+                break
+        else:
+            s.event("step_cap", phase=phase, reads=args.max_reads)
+            print(f"  {phase}: log full after {args.max_reads} reads, moving on")
+        s.event("step_end", phase=phase)
+    print("Done. Leave the dog level.")
+
+
 def run_passive(s, args, ui):
     leg = args.leg
     s.segment("loaded", None, PRE_SAMPLES, leg=leg)
@@ -664,7 +709,7 @@ def run_map(s, args, ui):
         print(json.dumps({"map": answers, "duplicates": duplicates}, indent=1))
 
 
-TESTS = {"read": run_read, "imu": run_imu, "imu-probe": run_imu_probe, "imu-loop": run_imu_loop, "map": run_map, "passive": run_passive, "step": run_step, "sine": run_sine, "rate": run_rate, "gait": run_gait}
+TESTS = {"read": run_read, "imu": run_imu, "imu-probe": run_imu_probe, "imu-loop": run_imu_loop, "imu-axes": run_imu_axes, "map": run_map, "passive": run_passive, "step": run_step, "sine": run_sine, "rate": run_rate, "gait": run_gait}
 
 
 # ---------------------------------------------------------------------------------- plumbing
@@ -754,6 +799,10 @@ def build_parser():
     il = sub.add_parser("imu-loop", help="policy-like loop: hold all 12 joints, read_motor + read_imu each step")
     il.add_argument("--iters", type=int, default=IMU_LOOP_ITERS)
     il.add_argument("--label", default=None, help="free text kept in the header")
+    ia = sub.add_parser("imu-axes", help="M-3 + M-25: tilt and turn the dog by hand; read-only, no joint commands")
+    ia.add_argument("--still-reads", type=int, default=IMU_AXES_STILL_READS)
+    ia.add_argument("--max-reads", type=int, default=IMU_AXES_MAX_READS)
+    ia.add_argument("--label", default=None, help="free text kept in the header")
     mp = sub.add_parser("map", help="wiggle each joint id; say which physical leg/joint moved")
     mp.add_argument("--joints", type=parse_joints, default=parse_joints("all"))
     mp.add_argument("--amp-deg", type=float, default=STEP_AMP_DEG)
