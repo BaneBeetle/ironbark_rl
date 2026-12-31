@@ -49,3 +49,13 @@ Thresholds are Brian's calls; those items are marked **Brian**.
 
     The policy never trained with either clamp. The step clamp acts on the target, while the sim's actuator
     model limited the motion. **Brian:** keep 12°/tick, or loosen it for the first feet-in-the-air test?
+13. **failure-modes §4 has no rule for an IMU that answers with saturated values.** On 2026-12-31 the IMU read
+    int16 rails for a whole boot: 95 % of blocks had all accel axes at −19.6 m/s² and all gyro axes at
+    −1998.05 (logs `docs/measurements/joint_control_imu-axes_20261231-*.jsonl`). §4's filter (zero vector,
+    |gyro| > `GYRO_MAX_DPS`, freezes, nonzero yaw) accepts the 5 % of blocks that aren't pinned, and `imu_ready`
+    latches on the first of them. Replayed through the arbiter with a calibration, POLICY is entered 12 times and
+    held until `imu_dead` each time. Built: nothing yet. POLICY is refused today only because the IMU calibration
+    is unmeasured. **Brian:** which plausibility rules? Candidates, on these logs and the good 2026-11-08 ones:
+    reject any axis at an int16 rail (bad 0.2 % pass, good 99.6 %); add |a| within 0.5–1.5 g (bad 0 %, good
+    99.1 %); require N plausible blocks in a row before `imu_ready`. For the Oracle: should §4 and interfaces
+    §10 carry these, and should a dead IMU at BOOT block `adopt` as well as POLICY?
