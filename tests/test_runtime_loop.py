@@ -22,6 +22,8 @@ from ironbark_runtime import safety_config as cfg  # noqa: E402
 
 BOOT = {11: 19.27, 12: 40.0, 13: -0.61, 21: 18.76, 22: 40.0, 23: -0.61,
         31: 19.78, 32: 46.86, 33: -0.61, 41: 20.29, 42: 45.61, 43: -0.61}
+# Through imu_ready (IMU_READY_BLOCKS blocks, one per IMU tick) and adopt, plus a few hold ticks.
+BOOT_TICKS = 2 * cfg.IMU_READY_BLOCKS + cfg.ADOPT_WAIT_TICKS
 CAL = bd.ImuCalibration(np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))
 ALLOWED_VENDOR_CALLS = {"motor", "read_motor", "read_imu", "read_battery", "motor_speed"}
 
@@ -142,14 +144,14 @@ def rig(tmp_path, monkeypatch):
 
 def test_boot_reads_only_then_adopts_with_motor_speed_first_and_one_read_per_tick(rig):
     loop, dog, socks, clock, _ = rig
-    n = loop.run(max_ticks=30)
-    assert n == 30 and loop.a.mode == "IDLE_HOLD"
+    n = loop.run(max_ticks=BOOT_TICKS)
+    assert n == BOOT_TICKS and loop.a.mode == "IDLE_HOLD"
     names = [c[0] for c in dog.calls]
     assert set(names) <= ALLOWED_VENDOR_CALLS
     first_motor = names.index("motor")
     assert names[first_motor - 1] == "motor_speed" and ("motor_speed", cfg.MOTOR_SPEED) in dog.calls
     assert names.count("motor_speed") == 1
-    assert sum(names.count(k) for k in ("read_motor", "read_imu", "read_battery")) == 30
+    assert sum(names.count(k) for k in ("read_motor", "read_imu", "read_battery")) == BOOT_TICKS
     _, ids, data = dog.calls[first_motor]
     assert np.allclose([data[ids.index(j)] for j in BOOT], list(BOOT.values()), atol=0.6)  # the measured pose
 
@@ -201,11 +203,11 @@ def test_overrun_is_counted_and_never_caught_up(rig):
 
 def test_the_timing_log_has_one_row_per_tick(rig):
     loop, dog, socks, clock, path = rig
-    loop.run(max_ticks=12)
+    loop.run(max_ticks=BOOT_TICKS)
     loop.run(max_ticks=8)  # the tick counter carries on across calls
     loop.log.close()
     rows = [json.loads(line) for line in path.read_text().splitlines()]
-    assert [r["tick"] for r in rows] == list(range(20))
+    assert [r["tick"] for r in rows] == list(range(BOOT_TICKS + 8))
     assert {r["kind"] for r in rows} == {"battery", "motor", "imu"}
     assert all("write_ms" in r for r in rows if r["mode"] == "IDLE_HOLD")
     written = [r for r in rows if "write_ms" in r]
@@ -231,7 +233,7 @@ def test_the_exported_policy_drives_the_loop_inside_the_clamps(rig):
 
     loop, dog, socks, clock, _ = rig
     loop.a.policy = pol.OnnxPolicy(EXP020_ONNX)
-    loop.run(max_ticks=12)
+    loop.run(max_ticks=BOOT_TICKS)
     socks.inbox = [cmd("mode", seq=1)]
     loop.run(max_ticks=cfg.ADOPT_RAMP_TICKS)
     assert loop.a.mode == "POLICY" and loop.a.owner == "policy"

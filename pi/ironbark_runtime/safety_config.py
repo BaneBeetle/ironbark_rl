@@ -39,6 +39,10 @@ IMU_ACCEL_MIN_G = 0.5
 # MEASURE: footstrike peaks on the first floor walk (log |a| per block); a walking dog may pass 1.5 g and lose blocks.
 # Safe for the feet-in-the-air test: no footstrikes there.
 IMU_ACCEL_MAX_G = 1.5
+# design: Brian 2026-12-31. imu_ready latches after this many plausible fresh blocks in a row (then a nonzero yaw):
+# a dead IMU can't fake 25 in a row. ~1 s at 25 Hz reads; a freeze's repeats don't count, so the good 2026-12-31
+# boot replayed at 40 ms reads took a median 2.1 s, p95 7.1 s, worst 10.1 s. The dead boots never got there.
+IMU_READY_BLOCKS = 25
 
 # --- tilt cutoff: FALL_TILT_DEG and is_fallen are Brian's, from metrics.py (one definition, D-6) ---
 FALL_UNLOAD_TICKS = 100  # design: Brian 2026-11-08. Hold -> unload after a fall. Unload is blocked until M-24
@@ -75,6 +79,8 @@ def check():
         raise ValueError("IMU_STALE_TICKS must exceed the longest measured freeze (1004 ms = 50 ticks)")
     if not 0.0 < IMU_ACCEL_MIN_G < 1.0 < IMU_ACCEL_MAX_G:
         raise ValueError("need 0 < IMU_ACCEL_MIN_G < 1 < IMU_ACCEL_MAX_G: a dog at rest reads 1 g")
+    if IMU_READY_BLOCKS < IMU_FREEZE_READS:
+        raise ValueError("need IMU_READY_BLOCKS >= IMU_FREEZE_READS: ready must take longer than a freeze takes to spot")
     if not BATTERY_CRITICAL_PCT < BATTERY_LOW_PCT < BATTERY_REARM_PCT:
         raise ValueError("need BATTERY_CRITICAL_PCT < BATTERY_LOW_PCT < BATTERY_REARM_PCT")
     if BATTERY_EVERY_TICKS % 2:

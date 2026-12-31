@@ -84,17 +84,23 @@ def to_policy(d):
     d.tick(n=cfg.ADOPT_RAMP_TICKS - 1)
 
 
+def adopt_tick():
+    """The tick adopt writes on: imu_ready latches after the step of the tick that reads the IMU_READY_BLOCKS-th
+    block (one per even tick from tick 0), and the first joints (tick 1) need ADOPT_WAIT_TICKS of freshness."""
+    return max(2 * (cfg.IMU_READY_BLOCKS - 1) + 1, 1 + cfg.ADOPT_WAIT_TICKS)
+
+
 def booted(policy=None, cal=CAL):
     d = Dog(policy=policy, cal=cal)
-    d.tick(n=12)
+    d.tick(n=adopt_tick() + 3)  # adopt, then two hold writes
     assert d.a.mode == "IDLE_HOLD"
     return d
 
 
 def test_boot_writes_nothing_until_ready_and_a_full_readback_cycle_then_adopts_the_measured_pose():
     d = Dog()
-    d.tick(n=cfg.ADOPT_WAIT_TICKS + 1)  # first joints at tick 1: adopt at tick 1 + 8 = 9
-    assert all(w is None for w in d.writes) and d.a.mode == "BOOT"
+    d.tick(n=adopt_tick())  # imu_ready after the 25th block (tick 48): adopt at tick 49
+    assert all(w is None for w in d.writes) and d.a.mode == "BOOT" and d.a.imu.ready
     w = d.tick()
     assert d.a.mode == "IDLE_HOLD" and d.a.owner == "runtime" and d.a.set_motor_speed
     assert np.allclose(w, BOOT_FW)  # the first write is the 12 measured angles
@@ -193,7 +199,7 @@ def test_a_fall_estops_and_only_teleop_clears_it_once_upright():
 def test_estop_during_boot_blocks_the_adopt_until_cleared():
     d = Dog()
     d.tick([msg("estop")])
-    d.tick(n=20)
+    d.tick(n=adopt_tick() + 10)
     assert d.a.mode == "ESTOP" and all(w is None for w in d.writes)
     d.tick([msg("clear_estop")])
     d.tick(n=2)

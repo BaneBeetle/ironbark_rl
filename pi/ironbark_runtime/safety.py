@@ -72,7 +72,8 @@ class ImuFilter:
     def __init__(self):
         self.status = "never"
         self.held = None  # (9,) last accepted block
-        self.ready = False  # first-nonzero-yaw latch: a predicate, never a timer
+        self.ready = False  # latch: IMU_READY_BLOCKS plausible fresh blocks in a row, then a nonzero yaw. Never a timer
+        self.ready_run = 0  # plausible fresh blocks in a row: a rejection resets it, a freeze's repeats don't count
         self.last_live_tick = None  # last read that was accepted and not frozen
         self.last_accept_tick = None
         self.repeats = 0  # identical accepted blocks in a row, beyond the first
@@ -87,11 +88,14 @@ class ImuFilter:
         if reason is not None:
             self.rejected += 1
             self.rejected_by[reason] += 1
+            self.ready_run = 0  # "in a row": any implausible block starts the count again
             self.status = "rejected" if self.status != "never" else "never"
             self.prev = block
             return False
         same = self.prev is not None and np.array_equal(block, self.prev)
         self.repeats = self.repeats + 1 if same else 0
+        if not same:
+            self.ready_run += 1  # a repeat is the same sample again: it neither counts nor resets
         self.prev = block
         self.held = np.array(block, dtype=np.float64)
         self.last_accept_tick = tick
@@ -102,7 +106,7 @@ class ImuFilter:
         else:
             self.status = "live"
             self.last_live_tick = tick
-        if not self.ready and block[8] != 0.0:
+        if not self.ready and self.ready_run >= cfg.IMU_READY_BLOCKS and block[8] != 0.0:
             self.ready = True
             return True
         return False

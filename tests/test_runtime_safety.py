@@ -82,11 +82,40 @@ def test_a_gyro_axis_on_its_rail_is_rejected_even_under_the_gyro_cap(monkeypatch
     assert f.rejected_by["rail"] == 1 and f.held is None
 
 
-def test_imu_filter_latches_ready_on_the_first_nonzero_yaw():
+def test_imu_ready_needs_25_plausible_fresh_blocks_in_a_row_then_a_nonzero_yaw():
+    assert cfg.IMU_READY_BLOCKS == 25  # Brian 2026-12-31
     f = safety.ImuFilter()
-    assert not f.read(0, block(yaw=0.0)) and not f.ready
-    assert f.read(2, block(gz=2.0, yaw=0.01)) and f.ready
-    assert not f.read(4, block(gz=3.0, yaw=0.02))  # latches once
+    for k in range(cfg.IMU_READY_BLOCKS - 1):
+        assert not f.read(2 * k, block(gz=1.0 + k, yaw=0.5))
+    assert not f.ready and f.status == "live"  # accepted and held, but not trusted yet
+    assert not f.read(48, block(gz=100.0, yaw=0.0))  # the 25th, but yaw is still zero
+    assert f.read(50, block(gz=101.0, yaw=0.01)) and f.ready
+    assert not f.read(52, block(gz=102.0, yaw=0.02))  # latches once
+
+
+def test_a_rejected_block_restarts_the_count_and_a_freeze_neither_counts_nor_resets():
+    f = safety.ImuFilter()
+    for k in range(20):
+        f.read(2 * k, block(gz=1.0 + k))
+    f.read(40, None)  # failed read: starts again
+    assert f.ready_run == 0
+    for k in range(10):
+        f.read(42 + 2 * k, block(gz=50.0 + k))
+    for k in range(30):
+        f.read(62 + 2 * k, block(gz=59.0))  # a freeze: the 10th block again, 30 times
+    assert f.status == "frozen" and f.ready_run == 10 and not f.ready
+    for k in range(cfg.IMU_READY_BLOCKS - 10):
+        f.read(122 + 2 * k, block(gz=200.0 + k))
+    assert f.ready and f.ready_run == cfg.IMU_READY_BLOCKS
+
+
+def test_a_dead_imu_with_a_few_plausible_blocks_mixed_in_never_gets_ready():
+    """The 2026-12-31 dead boot: 95 % of blocks on the rails, the rest scattered among them."""
+    f = safety.ImuFilter()
+    dead = np.array([-19.6, -19.6, -19.6, -1998.05, -1998.05, -1998.05, 0.0, 0.0, 0.5])
+    for k in range(2000):
+        f.read(2 * k, block(gz=1.0 + k) if k % 20 < 3 else dead)  # 3 good in every 20: 15 %, beyond what was seen
+    assert not f.ready and f.ready_run < cfg.IMU_READY_BLOCKS
 
 
 def test_imu_filter_freeze_after_three_identical_reads_and_stale_counting():
