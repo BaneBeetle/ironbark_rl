@@ -28,6 +28,17 @@ IMU_FREEZE_READS = 3  # design: Brian 2026-11-08. Identical blocks in a row -> f
 GYRO_MAX_DPS = 1000.0  # design: Brian 2026-11-08. |gyro| above this (xgolib units) -> rejected; outliers 1514-1623
 IMU_STALE_TICKS = 75  # design: Brian 2026-11-08. Frozen/rejected this long -> velocity zero; > longest freeze (50)
 IMU_DEAD_TICKS = 150  # design: Brian 2026-11-08. Frozen/rejected this long -> IDLE_HOLD
+# Plausibility (Brian 2026-12-31, Oracle Q13: "Yes, use those"). On 2026-12-31 a whole boot read int16 rails; the
+# rules above passed 5 % of those blocks. These two pass none of them and keep 98-99 % of good blocks.
+XGOLIB_ACCEL_G = 9.8  # vendor: xgolib accel = int16 / 16384 * 9.8 (m/s^2); the dead boot read exactly -19.6
+ACCEL_RAIL_MPS2 = 32767 / 16384 * XGOLIB_ACCEL_G - 1e-3  # vendor scale: an accel axis this big is an int16 rail
+GYRO_RAIL_XGOLIB = 32767 / 16.4 - 1e-2  # vendor: gyro = int16 / 16.4; the dead boot read -1998.05 = -32768 / 16.4
+# design: Brian 2026-12-31. |accel| outside this band (in g) -> rejected: the dog at rest reads 1.00-1.01 g, the dead
+# boot's unpinned blocks didn't, and the good boot's junk blocks read ~0.06 g.
+IMU_ACCEL_MIN_G = 0.5
+# MEASURE: footstrike peaks on the first floor walk (log |a| per block); a walking dog may pass 1.5 g and lose blocks.
+# Safe for the feet-in-the-air test: no footstrikes there.
+IMU_ACCEL_MAX_G = 1.5
 
 # --- tilt cutoff: FALL_TILT_DEG and is_fallen are Brian's, from metrics.py (one definition, D-6) ---
 FALL_UNLOAD_TICKS = 100  # design: Brian 2026-11-08. Hold -> unload after a fall. Unload is blocked until M-24
@@ -62,6 +73,8 @@ def check():
         raise ValueError("need IMU_STALE_TICKS < IMU_DEAD_TICKS")
     if IMU_STALE_TICKS <= 50:
         raise ValueError("IMU_STALE_TICKS must exceed the longest measured freeze (1004 ms = 50 ticks)")
+    if not 0.0 < IMU_ACCEL_MIN_G < 1.0 < IMU_ACCEL_MAX_G:
+        raise ValueError("need 0 < IMU_ACCEL_MIN_G < 1 < IMU_ACCEL_MAX_G: a dog at rest reads 1 g")
     if not BATTERY_CRITICAL_PCT < BATTERY_LOW_PCT < BATTERY_REARM_PCT:
         raise ValueError("need BATTERY_CRITICAL_PCT < BATTERY_LOW_PCT < BATTERY_REARM_PCT")
     if BATTERY_EVERY_TICKS % 2:

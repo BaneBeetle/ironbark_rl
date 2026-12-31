@@ -54,6 +54,34 @@ def test_imu_filter_rejects_zero_vectors_and_big_gyro():
     assert f.status == "rejected" and np.array_equal(f.held, block(gz=2.0))  # holds the last accepted
 
 
+def test_imu_filter_rejects_rails_and_accel_outside_the_band_and_counts_each_reason():
+    f = safety.ImuFilter()
+    dead = np.array([-19.6, -19.6, -19.6, -1998.05, -1998.05, -1998.05, 0.0, 0.0, 0.5])  # 2026-12-31 dead boot
+    one_gyro_rail = block(gz=-1998.05)  # |gyro| 1998 > GYRO_MAX_DPS: the norm rule names it first
+    accel_rail_only = block()
+    accel_rail_only[0:3] = [19.6, 0.0, 0.0]  # 2 g on a rail
+    junk = block()
+    junk[0:3] = [-0.61, 0.0, 0.0]  # 2026-12-31 good boot's junk block: ~0.06 g
+    heavy = block()
+    heavy[0:3] = [0.0, 0.0, 1.6 * cfg.XGOLIB_ACCEL_G]
+    for t, b in enumerate((None, dead, one_gyro_rail, accel_rail_only, junk, heavy)):
+        f.read(t, b)
+        assert f.held is None
+    assert f.rejected_by == {"read_failed": 1, "zero_vector": 0, "gyro_max": 2, "rail": 1, "accel_band": 2}
+    assert f.rejected == 6
+    lean = block()
+    lean[0:3] = [0.0, 0.0, 1.4 * cfg.XGOLIB_ACCEL_G]  # inside the band
+    f.read(6, lean)
+    assert f.status == "live" and f.rejected == 6
+
+
+def test_a_gyro_axis_on_its_rail_is_rejected_even_under_the_gyro_cap(monkeypatch):
+    monkeypatch.setattr(cfg, "GYRO_MAX_DPS", 5000.0)  # isolate the rail rule from the norm rule
+    f = safety.ImuFilter()
+    f.read(0, block(gz=32767 / 16.4))
+    assert f.rejected_by["rail"] == 1 and f.held is None
+
+
 def test_imu_filter_latches_ready_on_the_first_nonzero_yaw():
     f = safety.ImuFilter()
     assert not f.read(0, block(yaw=0.0)) and not f.ready

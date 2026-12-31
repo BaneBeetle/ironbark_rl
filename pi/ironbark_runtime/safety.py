@@ -1,7 +1,7 @@
 """The safety layer (architecture.md §3.3). It only clamps, zeroes and holds: it never originates motion.
 
 Each guard is a small class that counts ticks (never seconds) and returns what it decided; the arbiter acts on it.
-- ImuFilter: rejects bad blocks, detects freezes, holds the last accepted block, latches imu_ready.
+- ImuFilter: rejects implausible blocks (by reason), detects freezes, holds the last accepted block, latches imu_ready.
 - CommandWatchdog: velocity TTL, the deadman, the trained velocity ranges, stream lost / dead.
 - JointClamp: MOTOR_LIMIT minus the margin, and the per-tick step limit.
 - BatteryMonitor: low / critical with Brian's re-arm hysteresis.
@@ -46,10 +46,28 @@ def is_fallen(gravity_body):
 class ImuFilter:
     """Sanity filter on raw read_imu() blocks. Call read() on IMU ticks; every tick, the counters age by tick.
 
-    status: never (no accepted block yet), live, frozen (IMU_FREEZE_READS identical blocks), rejected (failed read,
-    exact-zero accel or gyro vector, |gyro| > GYRO_MAX_DPS). The held block is the last accepted one: the policy
-    sees it while frozen or rejected, as the sim's imu_frozen term holds its value.
+    status: never (no accepted block yet), live, frozen (IMU_FREEZE_READS identical blocks), rejected (see
+    REJECT_REASONS). The held block is the last accepted one: the policy sees it while frozen or rejected, as the
+    sim's imu_frozen term holds its value. rejected_by counts each reason, for the log.
     """
+
+    REJECT_REASONS = ("read_failed", "zero_vector", "gyro_max", "rail", "accel_band")
+
+    @staticmethod
+    def reject_reason(block):
+        """Why this block is implausible, or None. Checked in this order; the first that applies is counted."""
+        if block is None:
+            return "read_failed"  # xgolib returned [] (board.read_imu gives None)
+        if not np.any(block[0:3]) or not np.any(block[3:6]):
+            return "zero_vector"  # an exact-zero vector: the board sent nothing real
+        if float(np.linalg.norm(block[3:6])) > cfg.GYRO_MAX_DPS:
+            return "gyro_max"  # faster than the dog can turn (2026-11-08 outliers 1514-1623)
+        if np.any(np.abs(block[0:3]) >= cfg.ACCEL_RAIL_MPS2) or np.any(np.abs(block[3:6]) >= cfg.GYRO_RAIL_XGOLIB):
+            return "rail"  # an axis pinned at an int16 rail: the sensor isn't answering (2026-12-31 dead boot)
+        g = float(np.linalg.norm(block[0:3])) / cfg.XGOLIB_ACCEL_G  # |accel| in g
+        if not cfg.IMU_ACCEL_MIN_G <= g <= cfg.IMU_ACCEL_MAX_G:
+            return "accel_band"  # not ~1 g: neither gravity at rest nor a plausible step load
+        return None
 
     def __init__(self):
         self.status = "never"
@@ -60,14 +78,15 @@ class ImuFilter:
         self.repeats = 0  # identical accepted blocks in a row, beyond the first
         self.prev = None  # last raw block, accepted or not
         self.rejected = 0  # counts for health
+        self.rejected_by = dict.fromkeys(self.REJECT_REASONS, 0)  # the same, by reason (log)
         self.freezes = 0
 
     def read(self, tick, block):
         """Feed one read_imu() result (None on a failed read). Returns True when imu_ready latches this read."""
-        bad = (block is None or not np.any(block[0:3]) or not np.any(block[3:6])
-               or float(np.linalg.norm(block[3:6])) > cfg.GYRO_MAX_DPS)
-        if bad:
+        reason = self.reject_reason(block)
+        if reason is not None:
             self.rejected += 1
+            self.rejected_by[reason] += 1
             self.status = "rejected" if self.status != "never" else "never"
             self.prev = block
             return False
