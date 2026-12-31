@@ -80,8 +80,18 @@ def railed_fraction(rows):
     if not rows:
         return 0.0
     v = np.array([b for _, b in rows])
-    hit = (np.abs(v[:, 0:3]) >= ACCEL_RAIL).any(axis=1) | (np.abs(v[:, 3:6]) >= GYRO_RAIL).any(axis=1)
-    return float(hit.mean())
+    return float(np.mean([is_railed(b) for b in v]))
+
+
+def is_railed(v):
+    """Any accel or gyro axis of one block at an int16 rail."""
+    return bool((np.abs(v[0:3]) >= ACCEL_RAIL).any() or (np.abs(v[3:6]) >= GYRO_RAIL).any())
+
+
+def angle_deg(a, b):
+    """Angle between two accel vectors, deg: the tilt between two holds, whatever the board axes."""
+    c = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+    return math.degrees(math.acos(min(1.0, max(-1.0, c))))
 
 
 def hold(rows):
@@ -148,8 +158,13 @@ def report(path):
     if bad:
         raise ValueError("IMU saturated (the sensor, not the tilts): fresh blocks with an axis at an int16 rail: "
                          + ", ".join(f"{p} {x:.0%}" for p, x in bad.items()) + ". Power-cycle hands-off and re-run.")
-    bias = np.mean([v[3:6] for _, v in still], axis=0)  # xgolib gyro units, board axes
-    gyro_sd = np.std([v[3:6] for _, v in still], axis=0)
+    f = {p: [(t, v) for t, v in f[p] if not is_railed(v)] for p in need}  # stray rail blocks out of every statistic
+    still = f["still"]
+    g_still = np.array([v[3:6] for _, v in still])
+    # Median and MAD, not mean and SD: a good boot still has ~1.5 % junk blocks (2026-12-31: one gyro axis at
+    # exactly 31.16 = 511 counts, accel like (-0.61, 0, 0)) that would pull both.
+    bias = np.median(g_still, axis=0)  # xgolib gyro units, board axes
+    gyro_sd = 1.4826 * np.median(np.abs(g_still - bias), axis=0)  # MAD -> SD for Gaussian noise
     a_level = hold(still)[0:3]
     a_nose, a_left = hold(f["nose_down"])[0:3], hold(f["left_down"])[0:3]
     m = axis_map(a_level, a_nose, a_left)
@@ -195,14 +210,18 @@ def report(path):
     out["gyro_noise_sd_rps_body"] = [round(float(x), 5) for x in np.abs(m) @ gyro_sd * factor]
 
     # M-25: the board's roll and pitch vs. body ZYX roll and pitch (from the accel at each hold).
+    level_ref = hold(still)
+    out["tilt_from_still_deg"] = {p: round(angle_deg(hold(f[p])[0:3], level_ref[0:3]), 1)
+                                  for p in ("nose_down", "level_1", "left_down", "level_2")}
     rp = {}
     for step in ("nose_down", "left_down"):
         blk = hold(f[step])
         body_roll, body_pitch = rp_from_accel(m @ blk[0:3])
         board_roll, board_pitch = blk[6] / XGOLIB_RPY_PER_DEG, blk[7] / XGOLIB_RPY_PER_DEG
-        level = hold(f["level_1"] if step == "nose_down" else f["level_2"])
-        board_roll -= level[6] / XGOLIB_RPY_PER_DEG  # relative to level: removes any mounting offset
-        board_pitch -= level[7] / XGOLIB_RPY_PER_DEG
+        # Relative to the still stretch: removes any mounting offset. Not level_1/level_2: hand-placed, and on
+        # 2026-12-31 level_1 was still ~10 deg nose down when Enter was pressed.
+        board_roll -= level_ref[6] / XGOLIB_RPY_PER_DEG
+        board_pitch -= level_ref[7] / XGOLIB_RPY_PER_DEG
         rp[step] = {"body_roll_deg": round(body_roll, 1), "body_pitch_deg": round(body_pitch, 1),
                     "board_roll_deg": round(board_roll, 1), "board_pitch_deg": round(board_pitch, 1)}
     nose, left = rp["nose_down"], rp["left_down"]
@@ -240,6 +259,7 @@ def main():
           f"(ratio {rp['roll_ratio']})")
     print(f"still: {r['freezes']}")
     print(f"railed fraction per phase: {r['railed_fraction']}")
+    print(f"tilt of each hold from the still stretch (deg): {r['tilt_from_still_deg']}")
 
 
 if __name__ == "__main__":
