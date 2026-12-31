@@ -37,7 +37,10 @@ TILT_STEPS = {"nose_down": (0, -1.0), "left_down": (1, -1.0)}
 GYRO_SIGN_STEPS = {"nose_down": (1, 1.0), "left_down": (0, -1.0), "yaw_ccw_90": (2, 1.0), "yaw_cw_90": (2, -1.0)}
 UNITS = {"deg/s": math.pi / 180, "rad/s": 1.0}  # candidate meanings of xgolib's gyro value -> factor to rad/s
 UNIT_MATCH_TOL = 0.15  # a unit "matches" if the measured factor is within 15 % of it
-MIN_TILT_ACCEL_CHANGE = 0.3 * XGOLIB_G  # a 30 deg tilt changes one axis by ~0.5 g; under 0.3 g = not done
+# "Step not done" guard: a tilt of ~9 deg or more (g sin 9 deg = 0.15 g). Level noise is a few hundredths of m/s^2,
+# so this still tells a skipped step from a done one. Was 0.3 g (for ~30 deg tilts); lowered after Brian accepted
+# the 2026-12-31 run with hand tilts of 19.2 and 11.6 deg ("Accept the run").
+MIN_TILT_ACCEL_CHANGE = 0.15 * XGOLIB_G
 # An int16 rail (+-32767/-32768 counts) at xgolib's scales: accel /16384 * 9.8, gyro /16.4 (2000 dps range).
 ACCEL_RAIL = 32767 / 16384 * XGOLIB_G - 1e-3  # |accel| at or above this is a rail value, m/s^2
 GYRO_RAIL = 32767 / 16.4 - 1e-2  # |gyro| at or above this is a rail value, xgolib units
@@ -114,7 +117,7 @@ def axis_map(a_level, a_nose, a_left):
         d = a - a_level
         k = int(np.argmax(np.abs(d)))
         if abs(d[k]) < MIN_TILT_ACCEL_CHANGE:
-            raise ValueError(f"{step}: largest accel change {d[k]:+.2f} m/s^2, too small for a ~30 deg tilt")
+            raise ValueError(f"{step}: largest accel change {d[k]:+.2f} m/s^2, too small for a ~9 deg tilt: step not done?")
         if k in used:
             raise ValueError(f"{step}: board axis {k} already mapped: the tilts weren't about different axes")
         m[body_axis, k] = change_sign * math.copysign(1.0, d[k])  # body x falls nose down, body y falls left down
