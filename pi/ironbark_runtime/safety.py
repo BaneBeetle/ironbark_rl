@@ -166,14 +166,23 @@ class JointClamp:
         self.lo = io.LIMIT_LO_XGO + cfg.JOINT_MARGIN_DEG
         self.hi = io.LIMIT_HI_XGO - cfg.JOINT_MARGIN_DEG
         self.clamped_total = 0
+        self.last_limit = np.zeros(12, dtype=bool)  # (12,) joints the margin clamp moved on the last call
+        self.last_step = np.zeros(12, dtype=bool)  # (12,) joints the step clamp moved, after the margin clamp
 
     def __call__(self, target, previous):
-        """Returns (clamped (12,), number of joints changed). `previous` is the last angles written (None at adopt)."""
+        """Returns (clamped (12,), number of joints changed). `previous` is the last angles written (None at adopt).
+
+        Also sets last_limit / last_step: which joints each clamp moved. A joint can be in both.
+        """
         t = np.asarray(target, dtype=np.float64)
         out = np.clip(t, self.lo, self.hi)
+        self.last_limit = np.abs(out - t) > 1e-9
+        self.last_step = np.zeros(12, dtype=bool)
         if previous is not None:
             prev = np.asarray(previous, dtype=np.float64)
-            out = np.clip(out, prev - cfg.JOINT_STEP_MAX_DEG, prev + cfg.JOINT_STEP_MAX_DEG)
+            inside = out
+            out = np.clip(inside, prev - cfg.JOINT_STEP_MAX_DEG, prev + cfg.JOINT_STEP_MAX_DEG)
+            self.last_step = np.abs(out - inside) > 1e-9
         n = int(np.sum(np.abs(out - t) > 1e-9))
         self.clamped_total += n
         return out, n

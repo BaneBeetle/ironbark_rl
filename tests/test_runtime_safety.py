@@ -124,6 +124,21 @@ def test_joint_clamp_margin_and_step():
     assert out[k] == cfg.JOINT_STEP_MAX_DEG and n == 1
 
 
+def test_joint_clamp_reports_which_clamp_moved_which_joint():
+    c = safety.JointClamp()
+    hip, thigh = io.XGO_IDS.index(13), io.XGO_IDS.index(12)  # fl hip, fl thigh
+    prev = np.zeros(12)
+    target = np.zeros(12)
+    target[hip] = 40.0  # past the margin (28) and 40 deg from prev: both clamps
+    target[thigh] = 15.0  # inside the limits, 15 deg from prev: step only
+    out, n = c(target, prev)
+    assert n == 2 and out[hip] == out[thigh] == cfg.JOINT_STEP_MAX_DEG
+    assert np.flatnonzero(c.last_limit).tolist() == [hip]
+    assert np.flatnonzero(c.last_step).tolist() == sorted([hip, thigh])
+    c(target, None)  # adopt: no previous write, so no step clamp
+    assert np.flatnonzero(c.last_limit).tolist() == [hip] and not c.last_step.any()
+
+
 def test_battery_low_critical_and_rearm_above_30():
     b = safety.BatteryMonitor()
     assert b.update(25) == []

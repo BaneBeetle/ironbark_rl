@@ -208,6 +208,10 @@ def test_the_timing_log_has_one_row_per_tick(rig):
     assert [r["tick"] for r in rows] == list(range(20))
     assert {r["kind"] for r in rows} == {"battery", "motor", "imu"}
     assert all("write_ms" in r for r in rows if r["mode"] == "IDLE_HOLD")
+    written = [r for r in rows if "write_ms" in r]
+    assert written[0]["src"] == "adopt" and {r["src"] for r in written[1:]} == {"hold"}
+    assert all(r["clamp_limit"] == [] and r["clamp_step"] == [] for r in written)  # holding the boot pose
+    assert all("src" not in r for r in rows if "write_ms" not in r)
 
 
 EXP020_ONNX = None

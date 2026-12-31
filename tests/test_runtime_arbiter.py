@@ -228,6 +228,22 @@ def test_a_wild_action_is_clamped_to_the_margin_and_the_step_limit():
     assert np.all(d.writes[-1] >= lo - 1e-9) and np.all(d.writes[-1] <= hi + 1e-9)
 
 
+def test_clamp_counts_are_kept_per_joint_and_per_write_source():
+    d = booted(policy=FakePolicy(action=np.full(12, 40.0)))
+    assert d.a.write_source == "hold" and d.a.clamp_counts["adopt"]["writes"] == 1
+    to_policy(d)
+    assert d.a.write_source == "ramp" and d.a.clamp_counts["ramp"]["writes"] == cfg.ADOPT_RAMP_TICKS
+    assert not d.a.clamp_counts["ramp"]["step"].any()  # the ramp is slow: the step clamp never fires
+    d.tick(n=3)
+    pol = d.a.clamp_counts["policy"]
+    assert d.a.write_source == "policy" and pol["writes"] == 3
+    assert np.all(pol["step"] >= 1)  # every joint asked for a 500+ deg jump on the first policy tick
+    s = d.a.clamp_summary()
+    assert set(s) == {"adopt", "hold", "ramp", "policy"} and s["policy"]["writes"] == 3
+    assert set(s["policy"]["step"]) == set(arb.JOINT_NAMES) and "fl_calf" in arb.JOINT_NAMES
+    assert s["ramp"]["step"] == {}  # zeros are left out
+
+
 def test_battery_critical_stands_then_holds_and_blocks_policy():
     d = booted(policy=FakePolicy())
     to_policy(d)

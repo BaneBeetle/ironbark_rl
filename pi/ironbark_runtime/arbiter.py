@@ -24,6 +24,9 @@ from . import safety
 from . import safety_config as cfg
 
 MODES = ("BOOT", "IDLE_HOLD", "POLICY", "ACTION", "REST", "ESTOP")
+# Where a write comes from: the adopt, a hold (IDLE_HOLD, ESTOP), the ramp into POLICY, or the policy itself.
+WRITE_SOURCES = ("adopt", "hold", "ramp", "policy")
+JOINT_NAMES = tuple(io.XGO_ID_TO_SIM_JOINT[i].removesuffix("_joint") for i in io.XGO_IDS)  # (12,) xgo order
 
 
 class Arbiter:
@@ -48,6 +51,10 @@ class Arbiter:
         self.last_cmd_seq = 0
         self.cmd = (0.0, 0.0, 0.0, "none", False, 0, False)  # what the policy saw this tick
         self.joints_clamped = 0
+        self.write_source = None  # WRITE_SOURCES entry of this tick's write (None: nothing written)
+        # Per-joint clamp counts by write source, for the air test's "how often did 12 deg/tick fire" (Brian).
+        self.clamp_counts = {s: {"writes": 0, "limit": np.zeros(12, dtype=np.int64), "step": np.zeros(12, dtype=np.int64)}
+                             for s in WRITE_SOURCES}
         self.set_motor_speed = False  # the loop sets MOTOR_SPEED on the board when this is True
         self.events = []  # [(name, detail)] produced this tick; the loop publishes and clears them
         self.rejected = 0
@@ -99,6 +106,7 @@ class Arbiter:
 
     def step(self, tick):
         """Decide this tick. Returns the 12 angles to write (xgo order, after clamps) or None (write nothing)."""
+        self.write_source, self.joints_clamped = None, 0
         self.check_stream(tick)
         self.check_imu(tick)
         self.check_tilt(tick)
@@ -108,7 +116,7 @@ class Arbiter:
             return self.boot(tick)
         if self.mode == "POLICY":
             return self.policy_step(tick)
-        return None if self.hold is None else self.write(self.hold)  # IDLE_HOLD, ESTOP: hold (none before adopt)
+        return None if self.hold is None else self.write(self.hold, "hold")  # IDLE_HOLD, ESTOP: hold (none before adopt)
 
     def boot(self, tick):
         """BOOT -> IDLE_HOLD by adopt: once imu_ready latched and every joint's readback is a full cycle fresh."""
@@ -119,7 +127,7 @@ class Arbiter:
         self.hold = self.joints.copy()  # all 12 measured angles first: the switch to joint mode is a no-op
         self.set_motor_speed = True  # every Phase 1 joint test set it first; the boot default is unknown
         self.change_mode("IDLE_HOLD", "adopt", owner="runtime")
-        return self.write(self.hold)
+        return self.write(self.hold, "adopt")
 
     def policy_step(self, tick):
         if self.ramp is not None:  # IDLE_HOLD -> POLICY: measured pose -> default pose
@@ -130,7 +138,7 @@ class Arbiter:
             if k >= cfg.ADOPT_RAMP_TICKS:
                 self.ramp, self.policy_tick, self.last_action = None, 0, np.zeros(io.ACTION_DIM)
                 self.owner = "policy"
-            return self.write(target)
+            return self.write(target, "ramp")
         vx, vy, wz, src, deadman, ttl_left, clamped = self.watch.command(tick)
         if self.imu_stale_active or self.battery.critical or self.stand_request_ticks is not None:
             vx = vy = wz = 0.0
@@ -157,11 +165,16 @@ class Arbiter:
             return self.to_idle_hold("policy_fault")
         self.last_action = action
         self.policy_tick += 1
-        return self.write(target)
+        return self.write(target, "policy")
 
-    def write(self, target):
+    def write(self, target, source):
         out, n = self.clamp(target, self.last_written)  # no step limit on the first write (adopt)
         self.joints_clamped = n
+        self.write_source = source
+        counts = self.clamp_counts[source]
+        counts["writes"] += 1
+        counts["limit"] += self.clamp.last_limit
+        counts["step"] += self.clamp.last_step
         self.last_written = out
         return out
 
@@ -249,7 +262,7 @@ class Arbiter:
         self.ramp, self.stand_request_ticks, self.critical_ticks = None, None, None
         self.cmd = (0.0, 0.0, 0.0, "watchdog", False, 0, False)
         self.change_mode("IDLE_HOLD", reason, owner="runtime")
-        return self.write(self.hold)
+        return self.write(self.hold, "hold")
 
     def enter_estop(self, tick, reason):
         if self.mode == "ESTOP":
@@ -330,3 +343,13 @@ class Arbiter:
         if self.mode == "ESTOP" and self.fell_tick is not None:
             d.append("fall_unload_unmeasured")  # M-24: the dog is held, not unloaded
         return d
+
+    def clamp_summary(self):
+        """Per write source: writes, and how many of them each clamp moved each joint (named, zeros left out)."""
+        out = {}
+        for source, c in self.clamp_counts.items():
+            if c["writes"]:
+                out[source] = {"writes": c["writes"],
+                               "limit": {n: int(k) for n, k in zip(JOINT_NAMES, c["limit"]) if k},
+                               "step": {n: int(k) for n, k in zip(JOINT_NAMES, c["step"]) if k}}
+        return out

@@ -28,6 +28,7 @@ import numpy as np
 from . import arbiter as arb
 from . import board as bd
 from . import messages as msgs
+from . import policy_io as io
 from . import safety_config as cfg
 
 PERIOD_NS = 20_000_000  # trained: policy step 0.02 s
@@ -115,6 +116,10 @@ class Loop:
             w0 = self.clock()
             self.board.write_joints(out)
             row["write_ms"] = (self.clock() - w0) / 1e6
+            # which joints each clamp moved this tick, as xgolib ids (11..43): the air test's clamp question
+            row["src"] = self.a.write_source
+            row["clamp_limit"] = [io.XGO_IDS[k] for k in np.flatnonzero(self.a.clamp.last_limit)]
+            row["clamp_step"] = [io.XGO_IDS[k] for k in np.flatnonzero(self.a.clamp.last_step)]
         if self.time_policy is not None and self.a.mode != "POLICY":
             p0 = self.clock()
             self.time_policy(np.zeros(35, dtype=np.float32))
@@ -290,7 +295,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="IronBark Pi runtime (Brian runs it; it moves the servos).")
     p.add_argument("--port", default=os.environ.get("MOTION_PORT", "/dev/ttyAMA0"))
     p.add_argument("--model", default=os.environ.get("ONNX_MODEL"))
-    p.add_argument("--log", type=Path, default=None, help="per-tick timing JSONL (M-2)")
+    p.add_argument("--log", type=Path, default=None, help="per-tick JSONL: timing (M-2) and which joints each clamp moved (air test)")
     p.add_argument("--time-policy", action="store_true", help="M-2: ONNX forward on a zero obs every tick")
     p.add_argument("--max-ticks", type=int, default=None)
     args = p.parse_args(argv)
@@ -326,7 +331,8 @@ def main(argv=None):
     finally:
         sockets.close()
         summary = {"ticks": ticks, "overruns": loop.overruns, "bad_reads": loop.bad_reads, "mode": loop.a.mode,
-                   "tick_ms_p50": _p(loop.timing["tick_ms"], 0.5), "tick_ms_p99": _p(loop.timing["tick_ms"], 0.99)}
+                   "tick_ms_p50": _p(loop.timing["tick_ms"], 0.5), "tick_ms_p99": _p(loop.timing["tick_ms"], 0.99),
+                   "clamps": loop.a.clamp_summary()}
         print(json.dumps(summary))
         print("Stopped. In joint mode the board should hold the last pose (M-1 checks that); power off to release.")
     return 0
