@@ -47,7 +47,7 @@
 
 **Open (Brian):**
 - Idea for Brian, from his advisor (not decided): train with the 12°/tick clamp in sim, parent EXP-020, since the policy never saw it. Hypothesis and go/no-go are his.
-- The Pi's DHCP address moved (.56 → .76), so the `pi` ssh alias no longer reaches it. A router reservation would stop that.
+- The Pi's DHCP address moved (.56 → .76). The WSL `pi` alias now points at .76 and keeps the old host key (`HostKeyAlias`). A router reservation would stop it moving.
 
 **Interview talking point:** the parity test caught a frame bug that no scoreboard would. The sim's IMU is mounted turned around, so the policy learned on negated roll and pitch rates. A "correct" body-frame gyro on the dog would have handed it roll and pitch rates with the opposite sign to everything it trained on (untested on hardware).
 
