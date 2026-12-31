@@ -59,9 +59,11 @@
 - **Holds:** nose down about 20°, left side down only about 12°, turns about 86° and 98° (from the gyro integral). Each tilt was held through the second Enter. The report's 0.3 g "step not done" guard assumes about 17° or more, so `left_down` failed it. The report was run with the guard at 0.15 g in memory only (file unchanged). The left-tilt signal is +1.95 m/s² on one axis against under 0.1 m/s² on the others.
 - **Gyro → body: diag(+1, −1, −1)** (180° about x, right-handed). Each turn's sign: nose down, left down, CCW and CW all as instructed. The gyro integrals match the tilt sizes in degrees (17.9 vs 18.3, 11.4 vs 13.1, 86, 98).
 - **Gyro unit: deg/s.** Turns give 0.0183 and 0.0160 rad/s per unit, against 0.01745 for deg/s. The board-yaw method gives 0.0206, no match, because the board's yaw drifted about 3°/s while still.
-- **The board's own roll and pitch: body roll = +board roll (ratio 1.01), body pitch = +board pitch** (sign only). The pitch ratio of 0.30 is an artifact: the board's own angles lag the accelerometer by about 0.5–1 s, and the level hold after nose down was too short for them to settle.
+- **The board's own roll and pitch: body roll = +board roll, body pitch = +board pitch.** Against the still stretch, the ratios are 0.96 (roll) and 1.03 (pitch). The first report run gave a pitch ratio of 0.30 because it referenced `level_1`, which was still about 10° nose down when Enter was pressed (found by the advisor session; report fixed to use the still stretch).
 - **The accel map came out left-handed (−I)**, so it can't share one map with the gyro, unlike board.py's single `IMU_TO_BODY`. Most likely the firmware's accel sign convention differs from its gyro's (cause unverified). The policy doesn't read accel, but `state.accel_mps2` does.
-- Gyro bias (body, rad/s): 0.011, −0.001, −0.001. The still blocks repeat 64 % of the time (41.8 % measured before).
+- **Composition checked:** the measured gyro map, then the sim's 180° IMU frame (`SIM_GYRO_AXES`), gives each motion the sign the sim would: −17.9°, +11.4°, +86°, −98°.
+- Gyro bias (body, rad/s, median): 0.0125, −0.0010, −0.0031. Noise is about one count (0.0015 rad/s, MAD).
+- About 1.5 % of still blocks are junk even on this good boot: one gyro axis at exactly 31.16 (511 counts), or near-zero accel like (−0.61, 0, 0). The current filter accepts them; an |a| band would catch the accel ones. The still blocks repeat 64 % of the time (41.8 % measured before).
 - **board.py not filled yet:** filling it is POLICY's last missing piece, and the saturated-IMU guard isn't in yet.
 
 **Stand sessions (Brian runs every one):**
