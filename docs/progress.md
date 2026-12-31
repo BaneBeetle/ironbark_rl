@@ -55,6 +55,15 @@
   - So the fault came and went between boots. **Cause still open.** Brian skipped the charger test ("Skip the charger test"). One good boot can't separate the charger, handling during power-on, or a one-off. The charger stays a suspect. `# MEASURE:` boot (or plug in) with the charger attached, then the 300-read check.
   - The runtime's guard is therefore the real protection: the saturated-IMU rule and the `imu_ready` gate (Brian's calls, pending). The pass rates above come from a dog standing still. Walking impacts move |a| away from 1 g, so any |a| band's cost only shows in real walking data, which doesn't exist yet.
 
+**`imu-axes` full run, 2026-12-31, same boot** (`…-214218.jsonl`; battery only, dog standing on the table and tilted by hand, complete, 0 bad reads). The IMU stayed alive: 0–0.3 % railed blocks per phase. A few railed blocks do turn up on a good boot too: 2 in the still stretch, 2 in yaw_cw_90.
+- **Holds:** nose down about 20°, left side down only about 12°, turns about 86° and 98° (from the gyro integral). Each tilt was held through the second Enter. The report's 0.3 g "step not done" guard assumes about 17° or more, so `left_down` failed it. The report was run with the guard at 0.15 g in memory only (file unchanged). The left-tilt signal is +1.95 m/s² on one axis against under 0.1 m/s² on the others.
+- **Gyro → body: diag(+1, −1, −1)** (180° about x, right-handed). Each turn's sign: nose down, left down, CCW and CW all as instructed. The gyro integrals match the tilt sizes in degrees (17.9 vs 18.3, 11.4 vs 13.1, 86, 98).
+- **Gyro unit: deg/s.** Turns give 0.0183 and 0.0160 rad/s per unit, against 0.01745 for deg/s. The board-yaw method gives 0.0206, no match, because the board's yaw drifted about 3°/s while still.
+- **The board's own roll and pitch: body roll = +board roll (ratio 1.01), body pitch = +board pitch** (sign only). The pitch ratio of 0.30 is an artifact: the board's own angles lag the accelerometer by about 0.5–1 s, and the level hold after nose down was too short for them to settle.
+- **The accel map came out left-handed (−I)**, so it can't share one map with the gyro, unlike board.py's single `IMU_TO_BODY`. Most likely the firmware's accel sign convention differs from its gyro's (cause unverified). The policy doesn't read accel, but `state.accel_mps2` does.
+- Gyro bias (body, rad/s): 0.011, −0.001, −0.001. The still blocks repeat 64 % of the time (41.8 % measured before).
+- **board.py not filled yet:** filling it is POLICY's last missing piece, and the saturated-IMU guard isn't in yet.
+
 **Stand sessions (Brian runs every one):**
 1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
 2. M-2 + M-1: runtime timing on the stand (`-m ironbark_runtime --log … --time-policy`), and whether the board holds a pose.
