@@ -15,7 +15,7 @@ CMD_LOST_TICKS = 50  # design: Brian 2026-11-08. No S1 message this long -> cmd_
 CMD_DEAD_TICKS = 250  # design: Brian 2026-11-08. No S1 message this long -> IDLE_HOLD (5 s)
 BRAIN_VELOCITY_TTL_MAX = 100  # design: Brian 2026-11-08. Cap on ttl_ticks from src "brain" (2 s)
 # design: NOT SET. interfaces §7 caps every velocity's ttl_ticks at VELOCITY_TTL_MAX; decisions §3 has no value.
-# Asked 2026-12-30 (Claude's rec: 25, see docs/architecture/oracle-questions.md). Until set, velocity is refused.
+# Asked 2026-12-30 (Claude's rec: 25, see docs/runtime/oracle-questions.md). Until set, velocity is refused.
 VELOCITY_TTL_MAX = None
 # design: Brian 2026-11-08 (`true` until D-14's conditions are met). The Pi env var may only make it stricter.
 REQUIRE_DEADMAN = True if os.environ.get("REQUIRE_DEADMAN", "true").lower() != "false" else False

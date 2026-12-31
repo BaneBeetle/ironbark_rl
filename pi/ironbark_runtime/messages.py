@@ -3,7 +3,7 @@
 Unknown fields and types are errors, not tolerated extras (LESSONS B1); optional fields are null, never omitted.
 `t_ms` is the Pi's monotonic clock, intra-host only; `tick` is the runtime's tick counter.
 
-Gap (oracle-questions.md): interfaces §7 shows no schema for clear_estop or noop. Here clear_estop carries
+Gap (docs/runtime/oracle-questions.md, 6): interfaces §7 shows no schema for clear_estop or noop. Here clear_estop carries
 {src, reason} like estop, and noop is the bare envelope.
 
 Written by Claude (2026-12-30).

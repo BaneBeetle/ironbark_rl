@@ -1,0 +1,49 @@
+# Pi runtime: questions for the Oracle
+
+Places where `docs/architecture/` is silent, or disagrees with a measurement, found while building
+`pi/ironbark_runtime/` (2026-12-30/31). Each says what was built meanwhile. Nothing here is decided.
+Thresholds are Brian's calls; those items are marked **Brian**.
+
+1. **`VELOCITY_TTL_MAX` has no value** (interfaces §7 and §10 name it; decisions §3 doesn't set it). Built:
+   `None`, so every `velocity` is refused and `mode: POLICY` is rejected with `velocity_ttl_max_unset`.
+   **Brian.** Claude's rec: 25 ticks. That is above the default `VELOCITY_TTL_TICKS` (15), with room for one
+   lost 20 Hz message, and below `CMD_LOST_TICKS` (50), so one message can't outlive the lost-stream alarm.
+   Related: `BRAIN_VELOCITY_TTL_MAX` (100) is above `CMD_LOST_TICKS`. With `VELOCITY_TTL_MAX` ≤ 50 the brain
+   cap never binds. Which cap is meant to win?
+2. **§9 says `base_ang_vel` is the body-frame gyro. The trained policy saw `(−wx, −wy, +wz)`.** The sim's IMU
+   site sits on `base_model`, which is turned 180° about z from `base`. Checked by setting `qvel` in the sim.
+   Built: the Pi matches training (`policy_io.SIM_GYRO_AXES`), and the parity test passes. Should §9 say
+   "as trained"? Should the sim be fixed at the next retrain? That would change the obs of every new policy.
+3. **Where the ramp runs.** §3.2's adopt writes the measured pose. Built: BOOT adopts and holds that pose. The
+   ramp to the policy's default pose (`ADOPT_RAMP_TICKS`) runs on IDLE_HOLD → POLICY.
+4. **What IDLE_HOLD holds after POLICY.** The mode table says the measured angles. Mid-stride, those lag by up
+   to ~130 ms (round-robin readback), so holding them steps the servos back to a pose they already left.
+   Holding the last angles written is the alternative. Built: measured angles, as the doc says.
+5. **A failed read stalls the loop.** When xgolib's `unpack` times out, it busy-polls for up to 1 s inside the
+   tick, which makes ~50 overrun ticks. The board keeps the last setpoint meanwhile (assumed until M-1). The
+   §3.1 tick budget assumes reads succeed. Built: overruns are counted and never caught up. Accept this, or
+   patch the timeout? Patching would change a vendor call.
+6. **No schema for `clear_estop` or `noop`** in §7. Built: `clear_estop` carries `{src, reason}` like
+   `estop`; `noop` is the bare envelope.
+7. **File location.** §10 says `pi/safety_config.py`. Built as `pi/ironbark_runtime/safety_config.py`, inside
+   the runtime package.
+8. **Size.** The runtime is 1520 lines, against LESSONS A1's "~600 lines, ask what is being ported". By file:
+   arbiter 332, loop 336, safety 205, board 171, messages 166, policy_io 154, policy 76, safety_config 65.
+   Nothing is ported from V2. Most of the lines are telemetry and the refusals for unmeasured handoffs.
+9. **Fall response.** failure-modes says: hold, then unload after `FALL_UNLOAD_TICKS`. Unload waits on M-24
+   (§15). Built: a fall enters ESTOP and holds, and `degraded` shows `fall_unload_unmeasured`.
+10. **Gyro bias isn't subtracted.** The trained gyro noise is ±1.0 rad/s, far above any plausible bias. M-3
+    measures it. **Brian:** subtract it or not, once measured?
+11. **`health.pi.throttled_hex` needs `vcgencmd`,** a subprocess that is too slow for the 50 Hz loop. Built:
+    sysfs and `/proc` reads only, with null where the file is missing (it may be missing on the Pi 5). Should
+    a separate Pi process own it over I1?
+12. **The joint clamps vs the trained policy (data for Brian's `JOINT_STEP_MAX_DEG` and `JOINT_MARGIN_DEG`).**
+    Setup: EXP-020-s43 in sim, 14 commands × 16 dogs × 9 s, scoring conditions (noise off), firmware degrees,
+    0 falls.
+    - Targets beyond `MOTOR_LIMIT` − 3°: 0–0.34 % of ticks per joint. Most often fr hip (0.34 %) and bl thigh
+      (0.33 %).
+    - Steps over 12°/tick: 0.01–2.8 % of steps, mostly calves (fr 2.8 %, fl 2.3 %, bl 1.0 %). Largest step 25°.
+    - With training noise on: up to 0.44 % and 3.8 %.
+
+    The policy never trained with either clamp. The step clamp acts on the target, while the sim's actuator
+    model limited the motion. **Brian:** keep 12°/tick, or loosen it for the first feet-in-the-air test?

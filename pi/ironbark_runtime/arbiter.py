@@ -3,7 +3,7 @@
 Pure logic, no I/O: the loop (loop.py) feeds it the S1 messages drained this tick and the reads from the end of
 the previous tick, and writes what it returns. Everything counts ticks; nothing reads a clock.
 
-Readings of the docs where they leave a choice (logged in docs/architecture/oracle-questions.md, not decided):
+Readings of the docs where they leave a choice (logged in docs/runtime/oracle-questions.md, not decided):
 - BOOT's adopt holds the measured pose; the ramp to the policy's default pose runs on IDLE_HOLD -> POLICY.
 - POLICY -> IDLE_HOLD happens on a `mode: IDLE_HOLD` request (after STAND_TICKS of forced zero velocity) and on
   faults; zero velocity alone keeps the policy standing until CMD_DEAD_TICKS (failure-modes §1).
