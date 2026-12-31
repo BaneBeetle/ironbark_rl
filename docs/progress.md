@@ -53,6 +53,7 @@
   - 0 % of fresh blocks pinned. |a| = 1.00–1.01 g (p0.1–p99.9), accel median (−0.15, 0.27, −9.81), gyro median (−0.73, 0.06, 0.18): the same as 2026-11-08.
   - Roll/pitch medians −0.4° / −1.5°, and yaw steady. All 299 blocks that pass the current filter also pass the rails + 0.5–1.5 g rule.
   - So the fault came and went between boots. **Cause still open.** Brian skipped the charger test ("Skip the charger test"). One good boot can't separate the charger, handling during power-on, or a one-off. The charger stays a suspect. `# MEASURE:` boot (or plug in) with the charger attached, then the 300-read check.
+  - **Run setup (Brian, 2026-12-31): no charger for now.** His words: "lets scratch that for now and not run it with the charger on". So every run is on battery with the charger unplugged, and the charger test stays dropped until he brings it back.
   - The runtime's guard is therefore the real protection: the saturated-IMU rule and the `imu_ready` gate (Brian's calls, pending). The pass rates above come from a dog standing still. Walking impacts move |a| away from 1 g, so any |a| band's cost only shows in real walking data, which doesn't exist yet.
 
 **`imu-axes` full run, 2026-12-31, same boot** (`…-214218.jsonl`; battery only, dog standing on the table and tilted by hand, complete, 0 bad reads). The IMU stayed alive: 0–0.3 % railed blocks per phase. A few railed blocks do turn up on a good boot too: 2 in the still stretch, 2 in yaw_cw_90.
