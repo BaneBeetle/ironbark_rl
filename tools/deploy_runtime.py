@@ -14,7 +14,9 @@ adapter's verified one, and whether onnxruntime is installed (POLICY needs it; B
   python tools/deploy_runtime.py --model <run_dir>/policy.onnx
   python tools/deploy_runtime.py --dry-run          # list what would be copied
 
-The Pi is reached through WSL's `ssh pi` (Windows-side ssh isn't authorized on the Pi).
+The Pi is reached through WSL's `ssh pi` (Windows-side ssh isn't authorized on the Pi). If its DHCP address moved,
+pass ssh options through, keeping the host key check on the key already known for the alias:
+  python tools/deploy_runtime.py --ssh-opt HostName=192.168.68.76 --ssh-opt HostKeyAlias=192.168.68.56
 
 Written by Claude (2026-12-31).
 """
@@ -29,7 +31,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "pi" / "ironbark_runtime"
 METRICS = ROOT / "ironbark_rl" / "brian" / "metrics.py"
-SSH = ["wsl.exe", "-d", "Ubuntu-24.04", "--", "ssh", "pi"]
+SSH = ["wsl.exe", "-d", "Ubuntu-24.04", "--", "ssh"]
+HOST = "pi"
 REMOTE = "~/ironbark"
 
 CHECK = r"""
@@ -73,7 +76,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--model", type=Path, default=None, help="an exported policy.onnx to copy too")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--ssh-opt", action="append", default=[], metavar="KEY=VALUE", help="passed to ssh as -o KEY=VALUE")
     args = p.parse_args(argv)
+    ssh = SSH + [a for o in args.ssh_opt for a in ("-o", o)] + [HOST]
     if args.model is not None and not args.model.is_file():
         sys.exit(f"no such model: {args.model}")
     version = git_version()
@@ -86,10 +91,10 @@ def main(argv=None):
     swap = (f"mkdir -p {REMOTE} && cd {REMOTE} && rm -rf ironbark_runtime.new && tar -xzf - && "
             "rm -rf ironbark_runtime.old && { [ ! -d ironbark_runtime ] || mv ironbark_runtime ironbark_runtime.old; } "
             "&& mv ironbark_runtime.new ironbark_runtime")
-    r = subprocess.run(SSH + [swap], input=blob, capture_output=True)
+    r = subprocess.run(ssh + [swap], input=blob, capture_output=True)
     if r.returncode != 0:
         sys.exit(f"copy failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
-    r = subprocess.run(SSH + [f"cd {REMOTE} && .venv/bin/python -"], input=CHECK.encode(), capture_output=True)
+    r = subprocess.run(ssh + [f"cd {REMOTE} && .venv/bin/python -"], input=CHECK.encode(), capture_output=True)
     print(r.stdout.decode(errors="replace").strip() or r.stderr.decode(errors="replace").strip())
     return r.returncode
 
