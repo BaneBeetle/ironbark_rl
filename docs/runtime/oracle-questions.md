@@ -4,12 +4,14 @@ Places where `docs/architecture/` is silent, or disagrees with a measurement, fo
 `pi/ironbark_runtime/` (2026-12-30/31). Each says what was built meanwhile. Nothing here is decided.
 Thresholds are Brian's calls; those items are marked **Brian**.
 
-1. **`VELOCITY_TTL_MAX` has no value** (interfaces §7 and §10 name it; decisions §3 doesn't set it). Built:
-   `None`, so every `velocity` is refused and `mode: POLICY` is rejected with `velocity_ttl_max_unset`.
-   **Brian.** Claude's rec: 25 ticks. That is above the default `VELOCITY_TTL_TICKS` (15), with room for one
+1. **`VELOCITY_TTL_MAX` has no value** (interfaces §7 and §10 name it; decisions §3 doesn't set it).
+   **Answered by Brian, 2026-12-31: 25 ticks (0.5 s).** His reason: at a 0.3 m/s walk, the dog goes at most
+   15 cm blind if the sender goes quiet. It is above the default `VELOCITY_TTL_TICKS` (15), with room for one
    lost 20 Hz message, and below `CMD_LOST_TICKS` (50), so one message can't outlive the lost-stream alarm.
-   Related: `BRAIN_VELOCITY_TTL_MAX` (100) is above `CMD_LOST_TICKS`. With `VELOCITY_TTL_MAX` ≤ 50 the brain
-   cap never binds. Which cap is meant to win?
+   Built: `safety_config.VELOCITY_TTL_MAX = 25`; `check()` enforces `VELOCITY_TTL_TICKS ≤ VELOCITY_TTL_MAX`.
+   For the Oracle: should decisions §3 and interfaces §10 carry the value?
+   Still open: `BRAIN_VELOCITY_TTL_MAX` (100) is above both `CMD_LOST_TICKS` and now `VELOCITY_TTL_MAX`, so
+   the brain cap never binds. Which cap is meant to win?
 2. **§9 says `base_ang_vel` is the body-frame gyro. The trained policy saw `(−wx, −wy, +wz)`.** The sim's IMU
    site sits on `base_model`, which is turned 180° about z from `base`. Checked by setting `qvel` in the sim.
    Built: the Pi matches training (`policy_io.SIM_GYRO_AXES`), and the parity test passes. Should §9 say

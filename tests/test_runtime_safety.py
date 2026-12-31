@@ -24,6 +24,13 @@ def test_config_constraints_hold():
     cfg.check()
 
 
+def test_velocity_ttl_max_is_brians_and_fits_the_pc_default(monkeypatch):
+    assert cfg.VELOCITY_TTL_MAX == 25  # Brian 2026-12-31: 0.5 s
+    monkeypatch.setattr(cfg, "VELOCITY_TTL_MAX", cfg.VELOCITY_TTL_TICKS - 1)
+    with pytest.raises(ValueError, match="VELOCITY_TTL_MAX"):
+        cfg.check()
+
+
 def test_fall_threshold_and_tilt_are_brians():
     assert safety.FALL_TILT_DEG == metrics.FALL_TILT_DEG == 46
     g = io.projected_gravity(math.radians(30), math.radians(-35))

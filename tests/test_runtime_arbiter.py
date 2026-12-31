@@ -74,7 +74,7 @@ def msg(kind, **kw):
 
 @pytest.fixture(autouse=True)
 def ttl_cap(monkeypatch):
-    monkeypatch.setattr(cfg, "VELOCITY_TTL_MAX", 25)  # Brian hasn't set it; these tests need some value
+    monkeypatch.setattr(cfg, "VELOCITY_TTL_MAX", 25)  # Brian's value (2026-12-31), pinned so the tests don't drift
     monkeypatch.setattr(cfg, "REQUIRE_DEADMAN", True)
 
 

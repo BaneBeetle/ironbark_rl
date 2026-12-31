@@ -14,9 +14,10 @@ VELOCITY_TTL_TICKS = 15  # design: Brian 2026-11-08. The PC's default ttl_ticks 
 CMD_LOST_TICKS = 50  # design: Brian 2026-11-08. No S1 message this long -> cmd_stream_lost (1 s)
 CMD_DEAD_TICKS = 250  # design: Brian 2026-11-08. No S1 message this long -> IDLE_HOLD (5 s)
 BRAIN_VELOCITY_TTL_MAX = 100  # design: Brian 2026-11-08. Cap on ttl_ticks from src "brain" (2 s)
-# design: NOT SET. interfaces §7 caps every velocity's ttl_ticks at VELOCITY_TTL_MAX; decisions §3 has no value.
-# Asked 2026-12-30 (Claude's rec: 25, see docs/runtime/oracle-questions.md). Until set, velocity is refused.
-VELOCITY_TTL_MAX = None
+# design: Brian 2026-12-31. interfaces §7 caps every velocity's ttl_ticks at this; decisions §3 had no value.
+# 25 ticks = 0.5 s: at a 0.3 m/s walk the dog goes at most 15 cm blind if the sender goes quiet. Above the PC's
+# default (15), so one lost 20 Hz message doesn't stop the dog; below CMD_LOST_TICKS (50). oracle-questions.md Q1.
+VELOCITY_TTL_MAX = 25
 # design: Brian 2026-11-08 (`true` until D-14's conditions are met). The Pi env var may only make it stricter.
 REQUIRE_DEADMAN = True if os.environ.get("REQUIRE_DEADMAN", "true").lower() != "false" else False
 # trained: the sim's command ranges (D-8): m/s, m/s, rad/s, body frame.
@@ -55,6 +56,8 @@ def check():
     """Raise ValueError if the constants break the constraints written between them."""
     if not VELOCITY_TTL_TICKS < CMD_LOST_TICKS < CMD_DEAD_TICKS:
         raise ValueError("need VELOCITY_TTL_TICKS < CMD_LOST_TICKS < CMD_DEAD_TICKS")
+    if VELOCITY_TTL_MAX is not None and VELOCITY_TTL_TICKS > VELOCITY_TTL_MAX:
+        raise ValueError("need VELOCITY_TTL_TICKS <= VELOCITY_TTL_MAX: the PC's default ttl must fit under the cap")
     if not IMU_STALE_TICKS < IMU_DEAD_TICKS:
         raise ValueError("need IMU_STALE_TICKS < IMU_DEAD_TICKS")
     if IMU_STALE_TICKS <= 50:
