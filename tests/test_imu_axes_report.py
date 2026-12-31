@@ -68,6 +68,7 @@ def test_recovers_the_board_axes_unit_bias_and_roll_pitch(tmp_path):
     r = rep.report(synthetic_log(tmp_path / "log.jsonl", np.random.default_rng(0)))
     assert np.array_equal(np.array(r["accel_to_body"]), B.T)  # body = B^T @ board
     assert r["accel_map_right_handed"] and r["gyro_axes_same_as_accel"]
+    assert np.array_equal(np.array(r["gyro_to_body"]), B.T) and r["gyro_map_right_handed"]
     u = r["gyro_unit"]
     assert u["unit_from_turns"] == "deg/s" and u["unit_from_board_yaw"] == "deg/s" and u["board_yaw_sign"] == 1
     for f in u["factor_to_rps_from_turns"]:
@@ -109,4 +110,20 @@ def test_a_saturated_imu_is_named_before_the_tilts_are_blamed(tmp_path):
 def test_a_good_log_reports_no_railed_blocks(tmp_path):
     r = rep.report(synthetic_log(tmp_path / "log.jsonl", np.random.default_rng(4)))
     assert set(r["railed_fraction"].values()) == {0.0}
+
+
+def test_the_gyro_map_comes_from_the_gyro_when_the_accel_reads_the_gravity_vector(tmp_path):
+    """2026-12-31: the accel read the gravity vector (minus the specific force), so its map came out left-handed."""
+    b = np.diag([1.0, -1.0, -1.0])
+    log = synthetic_log(tmp_path / "log.jsonl", np.random.default_rng(5), board_roll_from=("roll", 1.0),
+                        board_pitch_from=("pitch", -1.0), b=b, yaw_sign=-1.0)
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    for r in rows:
+        if r["type"] == "imu":
+            r["v"] = [-x for x in r["v"][0:3]] + r["v"][3:9]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    r = rep.report(log)
+    assert not r["accel_map_right_handed"] and not r["gyro_axes_same_as_accel"]
+    assert np.array_equal(np.array(r["gyro_to_body"]), b.T) and r["gyro_map_right_handed"]
+    assert r["gyro_unit"]["unit_from_turns"] == "deg/s"
 

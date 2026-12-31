@@ -175,7 +175,18 @@ def report(path):
            "accel_map_right_handed": bool(round(np.linalg.det(m)) == 1),
            "railed_fraction": {p: round(x, 4) for p, x in railed.items()}}
 
-    # Gyro axes: does turning about each body axis show up with the sign the accel map predicts?
+    # The gyro's own map, from its turns alone. The accel can't stand in for it: on 2026-12-31 the accel read the
+    # gravity vector in FLU while the gyro was forward-right-down. This is the map IMU_TO_BODY needs for the gyro.
+    g_map = np.zeros((3, 3))
+    for step in ("left_down", "nose_down", "yaw_ccw_90"):
+        body_axis, expected = GYRO_SIGN_STEPS[step]
+        per_board_axis = np.array([integrate(f[step], e, bias) for e in np.eye(3)])  # xgolib units x s
+        k = int(np.argmax(np.abs(per_board_axis)))
+        g_map[body_axis, k] = math.copysign(1.0, per_board_axis[k]) * expected
+    out["gyro_to_body"] = g_map.astype(int).tolist()
+    out["gyro_map_right_handed"] = bool(round(np.linalg.det(g_map)) == 1)
+
+    # Do the accel and the gyro share one map? (Turning about each body axis, with the sign the accel map predicts.)
     gyro_signs = {}
     for step, (body_axis, expected) in GYRO_SIGN_STEPS.items():
         angle = integrate(f[step], m[body_axis], bias)  # along the board direction the accel map calls body_axis
@@ -196,7 +207,7 @@ def report(path):
                 continue
             dyaw = (v1[8] - v0[8]) / XGOLIB_RPY_PER_DEG  # deg, board yaw
             dyaw = (dyaw + 180.0) % 360.0 - 180.0  # unwrap a single step
-            rates.append(m[2] @ (0.5 * (v0[3:6] + v1[3:6]) - bias))
+            rates.append(g_map[2] @ (0.5 * (v0[3:6] + v1[3:6]) - bias))
             dyaws.append(math.radians(dyaw) / dt)  # rad/s from the board's own yaw
     rates, dyaws = np.array(rates), np.array(dyaws)
     slope = float(dyaws @ rates / (rates @ rates)) if len(rates) else float("nan")  # rad/s per xgolib unit
@@ -209,8 +220,8 @@ def report(path):
         "deg_per_s_factor": round(math.pi / 180, 5),
     }
     factor = float(np.mean(turn_factors))
-    out["gyro_bias_rps_body"] = [round(float(x), 5) for x in (m @ bias) * factor]
-    out["gyro_noise_sd_rps_body"] = [round(float(x), 5) for x in np.abs(m) @ gyro_sd * factor]
+    out["gyro_bias_rps_body"] = [round(float(x), 5) for x in (g_map @ bias) * factor]
+    out["gyro_noise_sd_rps_body"] = [round(float(x), 5) for x in np.abs(g_map) @ gyro_sd * factor]
 
     # M-25: the board's roll and pitch vs. body ZYX roll and pitch (from the accel at each hold).
     level_ref = hold(still)
@@ -252,6 +263,7 @@ def main():
         print(json.dumps(r, indent=1))
         return
     print(f"accel -> body (body = M @ board): {r['accel_to_body']}  right-handed: {r['accel_map_right_handed']}")
+    print(f"gyro -> body (body = M @ board): {r['gyro_to_body']}  right-handed: {r['gyro_map_right_handed']}")
     print(f"gyro axes same as accel: {r['gyro_axes_same_as_accel']}")
     u = r["gyro_unit"]
     print(f"gyro unit: turns {u['factor_to_rps_from_turns']} -> {u['unit_from_turns']}; "
