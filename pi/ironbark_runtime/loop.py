@@ -135,6 +135,10 @@ class Loop:
             was_live = self.a.imu.last_live_tick
             self.a.on_imu(tick, value)
             fresh = int(self.a.imu.last_live_tick != was_live)
+            if value is not None:  # |a| in g: the floor walk's footstrike peaks decide IMU_ACCEL_MAX_G (MEASURE)
+                row["a_g"] = float(np.linalg.norm(value[0:3])) / cfg.XGOLIB_ACCEL_G
+            if self.a.imu.last_reason is not None:
+                row["imu_reject"] = self.a.imu.last_reason
         else:
             value = self.board.read_joints()
             self.a.on_joints(tick, value)
@@ -295,7 +299,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="IronBark Pi runtime (Brian runs it; it moves the servos).")
     p.add_argument("--port", default=os.environ.get("MOTION_PORT", "/dev/ttyAMA0"))
     p.add_argument("--model", default=os.environ.get("ONNX_MODEL"))
-    p.add_argument("--log", type=Path, default=None, help="per-tick JSONL: timing (M-2) and which joints each clamp moved (air test)")
+    p.add_argument("--log", type=Path, default=None, help="per-tick JSONL: timing (M-2), which joints each clamp moved (air test), |a| and IMU rejects")
     p.add_argument("--time-policy", action="store_true", help="M-2: ONNX forward on a zero obs every tick")
     p.add_argument("--max-ticks", type=int, default=None)
     args = p.parse_args(argv)
@@ -332,7 +336,7 @@ def main(argv=None):
         sockets.close()
         summary = {"ticks": ticks, "overruns": loop.overruns, "bad_reads": loop.bad_reads, "mode": loop.a.mode,
                    "tick_ms_p50": _p(loop.timing["tick_ms"], 0.5), "tick_ms_p99": _p(loop.timing["tick_ms"], 0.99),
-                   "clamps": loop.a.clamp_summary()}
+                   "clamps": loop.a.clamp_summary(), "imu_rejected_by": loop.a.imu.rejected_by}
         print(json.dumps(summary))
         print("Stopped. In joint mode the board should hold the last pose (M-1 checks that); power off to release.")
     return 0

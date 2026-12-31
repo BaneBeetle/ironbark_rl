@@ -214,6 +214,18 @@ def test_the_timing_log_has_one_row_per_tick(rig):
     assert written[0]["src"] == "adopt" and {r["src"] for r in written[1:]} == {"hold"}
     assert all(r["clamp_limit"] == [] and r["clamp_step"] == [] for r in written)  # holding the boot pose
     assert all("src" not in r for r in rows if "write_ms" not in r)
+    imu_rows = [r for r in rows if r["kind"] == "imu"]
+    assert all(r["a_g"] == pytest.approx(1.0, abs=0.01) and "imu_reject" not in r for r in imu_rows)
+
+
+def test_a_rejected_imu_block_is_logged_with_its_reason(rig):
+    loop, dog, socks, clock, path = rig
+    dog.imu_blocks[0] = [-19.6, -19.6, -19.6, -1998.05, -1998.05, -1998.05, 0.0, 0.0, 0.5]  # the dead boot's block
+    loop.run(max_ticks=4)
+    loop.log.close()
+    first_imu = next(r for r in map(json.loads, path.read_text().splitlines()) if r["kind"] == "imu")
+    assert first_imu["imu_reject"] == "gyro_max" and first_imu["a_g"] == pytest.approx(3.46, abs=0.01)
+    assert loop.a.imu.rejected_by["gyro_max"] == 1
 
 
 EXP020_ONNX = None

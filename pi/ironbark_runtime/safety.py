@@ -80,11 +80,12 @@ class ImuFilter:
         self.prev = None  # last raw block, accepted or not
         self.rejected = 0  # counts for health
         self.rejected_by = dict.fromkeys(self.REJECT_REASONS, 0)  # the same, by reason (log)
+        self.last_reason = None  # the last read's reject reason, None if accepted (log)
         self.freezes = 0
 
     def read(self, tick, block):
         """Feed one read_imu() result (None on a failed read). Returns True when imu_ready latches this read."""
-        reason = self.reject_reason(block)
+        reason = self.last_reason = self.reject_reason(block)
         if reason is not None:
             self.rejected += 1
             self.rejected_by[reason] += 1
