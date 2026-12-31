@@ -55,7 +55,15 @@ Thresholds are Brian's calls; those items are marked **Brian**.
     |gyro| > `GYRO_MAX_DPS`, freezes, nonzero yaw) accepts the 5 % of blocks that aren't pinned, and `imu_ready`
     latches on the first of them. Replayed through the arbiter with a calibration, POLICY is entered 12 times and
     held until `imu_dead` each time. Built: nothing yet. POLICY is refused today only because the IMU calibration
-    is unmeasured. **Brian:** which plausibility rules? Candidates, on these logs and the good 2026-11-08 ones:
-    reject any axis at an int16 rail (bad 0.2 % pass, good 99.6 %); add |a| within 0.5–1.5 g (bad 0 %, good
-    99.1 %); require N plausible blocks in a row before `imu_ready`. For the Oracle: should §4 and interfaces
-    §10 carry these, and should a dead IMU at BOOT block `adopt` as well as POLICY?
+    is unmeasured.
+    **Answered by Brian, 2026-12-31** ("Yes, use those", relayed by his advisor session):
+    - Reject any block with an axis at an int16 rail, and any block with |a| outside 0.5–1.5 g. His reason: on
+      the real logs this blocks 100 % of the dead-IMU blocks and keeps over 99 % of good data. The 1.5 g upper
+      bound is a starting value, `# MEASURE:` after the first floor walk (footstrike peaks are unmeasured).
+    - `imu_ready` after 25 plausible blocks in a row (and the first nonzero yaw, as before). His reason: a dead
+      IMU can't fake 25 in a row. He was told "about 1 s"; the replay at the runtime's 40 ms cadence gives a
+      median of 2.1 s, p95 7.1 s and a worst case of 10.1 s on a good boot, because freeze repeats don't count.
+    - Not put to him, built as follows: a freeze's repeated blocks neither count toward the 25 nor reset them; a
+      rejected block in POLICY holds the last accepted one (§4 as written); rejected blocks are counted by reason.
+    For the Oracle: should §4 and interfaces §10 carry these? Should a dead IMU at BOOT block `adopt` as well as
+    POLICY? (Built: `adopt` waits for `imu_ready`, so it does.)
