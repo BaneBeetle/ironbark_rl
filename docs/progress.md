@@ -87,7 +87,7 @@
   - **For Brian:** model it in sim (a candidate experiment, parent EXP-020: delay plus spike noise on projected_gravity), or change the source (accel-derived gravity has no lag and at rest is about 7× tighter, but takes foot-impact accelerations while walking; a Pi-side filter is a design call). Either way the saturated-IMU guard is needed.
 
 **Stand sessions (Brian runs every one):**
-1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
+1. ~~M-3 + M-25: IMU axes, hand tilts only.~~ Done 2026-12-31 (run accepted, calibration in board.py).
 2. M-2 + M-1: runtime timing on the stand (`-m ironbark_runtime --log … --time-policy`), and whether the board holds a pose.
 3. M-8: release stance.
 4. The feet-in-the-air policy test.
