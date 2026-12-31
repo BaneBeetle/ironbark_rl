@@ -14,7 +14,7 @@ from ironbark_runtime import policy_io as io  # noqa: E402
 from ironbark_runtime import safety_config as cfg  # noqa: E402
 
 BOOT_FW = np.array([19.27, 40.0, -0.61, 18.76, 40.0, -0.61, 19.78, 46.86, -0.61, 20.29, 45.61, -0.61])
-CAL = bd.ImuCalibration(np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))
+CAL = bd.ImuCalibration(np.eye(3), np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))
 
 
 class FakePolicy:

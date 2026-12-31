@@ -102,10 +102,12 @@ def test_imu_calibration_is_missing_until_measured():
 
 
 def test_imu_calibration_maps_board_to_body():
-    to_body = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]  # body x = board y, body y = -board x
-    cal = bd.ImuCalibration(to_body, math.pi / 180, ("pitch", 1), ("roll", -1))
-    block = [0, 0, 9.8, 10.0, 20.0, 30.0, 5 * bd.XGOLIB_RPY_PER_DEG, -7 * bd.XGOLIB_RPY_PER_DEG, 0.0]
+    gyro_to_body = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]  # body x = board y, body y = -board x
+    accel_to_body = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]  # its own map (2026-12-31: accel and gyro differ)
+    cal = bd.ImuCalibration(gyro_to_body, accel_to_body, math.pi / 180, ("pitch", 1), ("roll", -1))
+    block = [0.1, 0.2, 9.8, 10.0, 20.0, 30.0, 5 * bd.XGOLIB_RPY_PER_DEG, -7 * bd.XGOLIB_RPY_PER_DEG, 0.0]
     assert np.allclose(cal.gyro_body_rps(block), np.radians([20.0, -10.0, 30.0]))
+    assert np.allclose(cal.accel_body_mps2(block), [0.1, -0.2, -9.8])
     roll, pitch = cal.roll_pitch_rad(block)
     assert roll == pytest.approx(math.radians(-7)) and pitch == pytest.approx(math.radians(-5))
 
@@ -113,4 +115,6 @@ def test_imu_calibration_maps_board_to_body():
 def test_imu_calibration_rejects_a_left_handed_or_mixed_map():
     for bad in ([[1, 0, 0], [0, 1, 0], [0, 0, -1]], [[1, 1, 0], [0, 1, 0], [0, 0, 1]]):
         with pytest.raises(bd.BoardError):
-            bd.ImuCalibration(bad, 1.0, ("roll", 1), ("pitch", 1))
+            bd.ImuCalibration(bad, np.eye(3), 1.0, ("roll", 1), ("pitch", 1))
+        with pytest.raises(bd.BoardError, match="IMU_ACCEL_TO_BODY"):
+            bd.ImuCalibration(np.eye(3), bad, 1.0, ("roll", 1), ("pitch", 1))

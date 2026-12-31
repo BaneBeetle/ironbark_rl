@@ -93,7 +93,7 @@ def state(a, tick, seq, t_ms, fw, imu_cal=None):
     if held is not None:
         rpy = [_r(x / XGOLIB_RPY_PER_DEG, 2) for x in held[6:9]]  # board's own angles, display only
         if imu_cal is not None:  # body frame needs M-3; null until then rather than a board-frame vector
-            accel = [_r(x) for x in imu_cal.to_body @ held[0:3]]
+            accel = [_r(x) for x in imu_cal.accel_body_mps2(held)]
             gyro = [_r(x) for x in imu_cal.gyro_body_rps(held)]
     vx, vy, wz, src, deadman, ttl_left, clamped = a.cmd
     return {

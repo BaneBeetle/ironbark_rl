@@ -32,9 +32,12 @@ MOTOR_SPEED_RANGE = (1, 255)  # vendor: motor_speed(0..255), 0 becomes 1
 XGOLIB_RPY_PER_DEG = 3.14 / 180  # vendor: read_imu() roll/pitch/yaw = float deg / 180 * 3.14 (not math.pi)
 IMU_BLOCK_LEN = 9  # vendor: accel xyz (m/s^2), gyro xyz (int16 / 16.4), roll/pitch/yaw (see above)
 
-# MEASURE: M-25 (gate). body = IMU_TO_BODY @ board for accel and gyro: a signed permutation, from
-# tools/imu_axes_report.py on an `imu-axes` probe log. None until measured: the policy can't run without it.
-IMU_TO_BODY = None
+# MEASURE: M-25 (gate). body = IMU_GYRO_TO_BODY @ board for the gyro: a right-handed signed permutation, from the
+# gyro's own turns (tools/imu_axes_report.py on an `imu-axes` probe log). None until measured: no policy without it.
+IMU_GYRO_TO_BODY = None
+# MEASURE: M-25. body = IMU_ACCEL_TO_BODY @ board for the accel, kept in the board's sign convention (interfaces §4:
+# "raw from the board"). Its own map: on 2026-12-31 the accel and the gyro didn't share axes. Telemetry only.
+IMU_ACCEL_TO_BODY = None
 # MEASURE: M-3 (gate). rad/s per xgolib gyro unit. pi/180 if xgolib's /16.4 makes deg/s; 1.0 if V2's rad/s.
 GYRO_TO_RPS = None
 # MEASURE: M-25 (gate). Body ZYX roll and pitch from the board's: (which board angle, sign), e.g. ("roll", 1).
@@ -143,26 +146,32 @@ def _signed_permutation(m):
 class ImuCalibration:
     """Raw board IMU block -> body-frame gyro (rad/s) and ZYX roll, pitch (rad). Body: x forward, y left, z up."""
 
-    def __init__(self, to_body, gyro_to_rps, roll_from, pitch_from):
-        if not _signed_permutation(to_body):
-            raise BoardError(f"IMU_TO_BODY {to_body} is not a right-handed signed permutation")
+    def __init__(self, gyro_to_body, accel_to_body, gyro_to_rps, roll_from, pitch_from):
+        for name, m in (("IMU_GYRO_TO_BODY", gyro_to_body), ("IMU_ACCEL_TO_BODY", accel_to_body)):
+            if not _signed_permutation(m):
+                raise BoardError(f"{name} {m} is not a right-handed signed permutation")
         for name, src in (("roll", roll_from), ("pitch", pitch_from)):
             if src is None or src[0] not in ("roll", "pitch") or src[1] not in (-1, 1):
                 raise BoardError(f"BODY_{name.upper()}_FROM {src} must be ('roll'|'pitch', +-1)")
-        self.to_body = np.asarray(to_body, dtype=np.float64)
+        self.gyro_to_body = np.asarray(gyro_to_body, dtype=np.float64)
+        self.accel_to_body = np.asarray(accel_to_body, dtype=np.float64)
         self.gyro_to_rps = float(gyro_to_rps)
         self.roll_from, self.pitch_from = roll_from, pitch_from
 
     @classmethod
     def from_config(cls):
-        missing = [n for n, v in (("IMU_TO_BODY", IMU_TO_BODY), ("GYRO_TO_RPS", GYRO_TO_RPS),
-                                  ("BODY_ROLL_FROM", BODY_ROLL_FROM), ("BODY_PITCH_FROM", BODY_PITCH_FROM)) if v is None]
+        missing = [n for n, v in (("IMU_GYRO_TO_BODY", IMU_GYRO_TO_BODY), ("IMU_ACCEL_TO_BODY", IMU_ACCEL_TO_BODY),
+                                  ("GYRO_TO_RPS", GYRO_TO_RPS), ("BODY_ROLL_FROM", BODY_ROLL_FROM),
+                                  ("BODY_PITCH_FROM", BODY_PITCH_FROM)) if v is None]
         if missing:
             raise MeasureMissing(f"{', '.join(missing)} not measured yet (M-3, M-25)")
-        return cls(IMU_TO_BODY, GYRO_TO_RPS, BODY_ROLL_FROM, BODY_PITCH_FROM)
+        return cls(IMU_GYRO_TO_BODY, IMU_ACCEL_TO_BODY, GYRO_TO_RPS, BODY_ROLL_FROM, BODY_PITCH_FROM)
 
     def gyro_body_rps(self, block):
-        return self.to_body @ (np.asarray(block[3:6], dtype=np.float64) * self.gyro_to_rps)  # (3,) rad/s, body
+        return self.gyro_to_body @ (np.asarray(block[3:6], dtype=np.float64) * self.gyro_to_rps)  # (3,) rad/s, body
+
+    def accel_body_mps2(self, block):
+        return self.accel_to_body @ np.asarray(block[0:3], dtype=np.float64)  # (3,) m/s^2, body, board's sign convention
 
     def roll_pitch_rad(self, block):
         board = {"roll": block[6] / XGOLIB_RPY_PER_DEG, "pitch": block[7] / XGOLIB_RPY_PER_DEG}  # deg

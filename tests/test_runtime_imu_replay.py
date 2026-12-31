@@ -26,7 +26,7 @@ DEAD = ("joint_control_imu-axes_20261231-212629.jsonl", "joint_control_imu-axes_
 GOOD = ("joint_control_imu-axes_20261231-214218.jsonl", "joint_control_imu_20261108-001338.jsonl",
         "joint_control_imu_20261108-002931.jsonl", "joint_control_imu_20261108-005045.jsonl")
 READ_PERIOD_S = 0.040  # the runtime reads the IMU every other 20 ms tick
-CAL = bd.ImuCalibration(np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))  # any valid one: gravity is roll/pitch
+CAL = bd.ImuCalibration(np.eye(3), np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))  # any valid one: gravity is roll/pitch
 BOOT_FW = np.array([19.27, 40.0, -0.61, 18.76, 40.0, -0.61, 19.78, 46.86, -0.61, 20.29, 45.61, -0.61])
 
 

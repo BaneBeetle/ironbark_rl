@@ -176,7 +176,7 @@ def report(path):
            "railed_fraction": {p: round(x, 4) for p, x in railed.items()}}
 
     # The gyro's own map, from its turns alone. The accel can't stand in for it: on 2026-12-31 the accel read the
-    # gravity vector in FLU while the gyro was forward-right-down. This is the map IMU_TO_BODY needs for the gyro.
+    # gravity vector in FLU while the gyro was forward-right-down. This is board.py's IMU_GYRO_TO_BODY.
     g_map = np.zeros((3, 3))
     for step in ("left_down", "nose_down", "yaw_ccw_90"):
         body_axis, expected = GYRO_SIGN_STEPS[step]

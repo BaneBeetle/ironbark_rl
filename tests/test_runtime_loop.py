@@ -24,7 +24,7 @@ BOOT = {11: 19.27, 12: 40.0, 13: -0.61, 21: 18.76, 22: 40.0, 23: -0.61,
         31: 19.78, 32: 46.86, 33: -0.61, 41: 20.29, 42: 45.61, 43: -0.61}
 # Through imu_ready (IMU_READY_BLOCKS blocks, one per IMU tick) and adopt, plus a few hold ticks.
 BOOT_TICKS = 2 * cfg.IMU_READY_BLOCKS + cfg.ADOPT_WAIT_TICKS
-CAL = bd.ImuCalibration(np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))
+CAL = bd.ImuCalibration(np.eye(3), np.eye(3), math.pi / 180, ("roll", 1), ("pitch", 1))
 ALLOWED_VENDOR_CALLS = {"motor", "read_motor", "read_imu", "read_battery", "motor_speed"}
 
 
