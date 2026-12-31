@@ -38,6 +38,12 @@ GYRO_SIGN_STEPS = {"nose_down": (1, 1.0), "left_down": (0, -1.0), "yaw_ccw_90": 
 UNITS = {"deg/s": math.pi / 180, "rad/s": 1.0}  # candidate meanings of xgolib's gyro value -> factor to rad/s
 UNIT_MATCH_TOL = 0.15  # a unit "matches" if the measured factor is within 15 % of it
 MIN_TILT_ACCEL_CHANGE = 0.3 * XGOLIB_G  # a 30 deg tilt changes one axis by ~0.5 g; under 0.3 g = not done
+# An int16 rail (+-32767/-32768 counts) at xgolib's scales: accel /16384 * 9.8, gyro /16.4 (2000 dps range).
+ACCEL_RAIL = 32767 / 16384 * XGOLIB_G - 1e-3  # |accel| at or above this is a rail value, m/s^2
+GYRO_RAIL = 32767 / 16.4 - 1e-2  # |gyro| at or above this is a rail value, xgolib units
+# Most of a phase's fresh blocks on a rail: the sensor isn't answering (2026-12-31: 95 %; good logs: 0 %), so stop
+# before blaming the tilts. Any value between those works; this is a report check, not a runtime threshold.
+IMU_SATURATED_FRACTION = 0.5
 
 
 def load(path):
@@ -67,6 +73,15 @@ def fresh(rows):
         out.append((t, v))
         last = v
     return out
+
+
+def railed_fraction(rows):
+    """Share of blocks with any accel or gyro axis at an int16 rail (0.0 for no rows)."""
+    if not rows:
+        return 0.0
+    v = np.array([b for _, b in rows])
+    hit = (np.abs(v[:, 0:3]) >= ACCEL_RAIL).any(axis=1) | (np.abs(v[:, 3:6]) >= GYRO_RAIL).any(axis=1)
+    return float(hit.mean())
 
 
 def hold(rows):
@@ -128,13 +143,19 @@ def report(path):
     raw_still = phases["still"]
     still = fresh(raw_still)
     f = {p: fresh(phases[p]) for p in need}
+    railed = {p: railed_fraction(f[p]) for p in need}
+    bad = {p: x for p, x in railed.items() if x > IMU_SATURATED_FRACTION}
+    if bad:
+        raise ValueError("IMU saturated (the sensor, not the tilts): fresh blocks with an axis at an int16 rail: "
+                         + ", ".join(f"{p} {x:.0%}" for p, x in bad.items()) + ". Power-cycle hands-off and re-run.")
     bias = np.mean([v[3:6] for _, v in still], axis=0)  # xgolib gyro units, board axes
     gyro_sd = np.std([v[3:6] for _, v in still], axis=0)
     a_level = hold(still)[0:3]
     a_nose, a_left = hold(f["nose_down"])[0:3], hold(f["left_down"])[0:3]
     m = axis_map(a_level, a_nose, a_left)
     out = {"file": str(path), "firmware": (header or {}).get("firmware"), "accel_to_body": m.astype(int).tolist(),
-           "accel_map_right_handed": bool(round(np.linalg.det(m)) == 1)}
+           "accel_map_right_handed": bool(round(np.linalg.det(m)) == 1),
+           "railed_fraction": {p: round(x, 4) for p, x in railed.items()}}
 
     # Gyro axes: does turning about each body axis show up with the sign the accel map predicts?
     gyro_signs = {}
@@ -218,6 +239,7 @@ def main():
     print(f"body pitch = {rp['body_pitch_is']} (ratio {rp['pitch_ratio']}); body roll = {rp['body_roll_is']} "
           f"(ratio {rp['roll_ratio']})")
     print(f"still: {r['freezes']}")
+    print(f"railed fraction per phase: {r['railed_fraction']}")
 
 
 if __name__ == "__main__":

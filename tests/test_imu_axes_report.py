@@ -93,3 +93,20 @@ def test_an_upside_down_board_with_reversed_yaw(tmp_path):
     assert r["gyro_axes_same_as_accel"] and r["gyro_unit"]["board_yaw_sign"] == -1
     assert r["gyro_unit"]["unit_from_turns"] == r["gyro_unit"]["unit_from_board_yaw"] == "deg/s"
     assert r["roll_pitch"]["body_roll_is"] == "+board_roll" and r["roll_pitch"]["body_pitch_is"] == "-board_pitch"
+
+
+def test_a_saturated_imu_is_named_before_the_tilts_are_blamed(tmp_path):
+    log = synthetic_log(tmp_path / "log.jsonl", np.random.default_rng(3))
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    for r in rows:  # the 2026-12-31 fault: every axis pinned at int16 min, the board's own angles left as they were
+        if r["type"] == "imu":
+            r["v"] = [-19.6] * 3 + [-1998.048780487805] * 3 + r["v"][6:9]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="IMU saturated"):
+        rep.report(log)
+
+
+def test_a_good_log_reports_no_railed_blocks(tmp_path):
+    r = rep.report(synthetic_log(tmp_path / "log.jsonl", np.random.default_rng(4)))
+    assert set(r["railed_fraction"].values()) == {0.0}
+
