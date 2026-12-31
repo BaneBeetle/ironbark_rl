@@ -75,7 +75,11 @@ Requirements found so far for the runtime that runs a trained policy on the dog.
   - **Hips: not measured.** The front photo was taken from ~30° above.
     - Fitting the camera rotation plus the two front hips to 8 straight edges gives offsets of −1.3 to −3.4° (fl) and −1.7 to −3.4° (fr) with all edges.
     - Dropping any one body edge moves fl by up to 9°. That isn't usable at the ±2° the sensitivity tests call for.
-    - Open (Brian's call): how to measure the hips.
+    - **Decided: hips 0 for now** (Brian, 2026-12-30, relayed by his advisor session: "yeah send it and start the runtime"). `ZERO_OFFSET_DEG` in `s2_joint_map.py` carries 0 for all four hips, marked `# MEASURE:`.
+      - Measure later only if real yaw tracking comes out clearly worse than sim, or when a real-hardware tracking number is needed: a foot-gap ruler measurement or a square-on front photo.
+      - Brian's eye (splayed or pinched feet at boot or on the stand) is the check for gross errors only. It can't see ~3°, and a 3° error shared by all four hips costs +38–52 % yaw tracking error in sim (table above).
+      - The hip-offset error goes into the randomization plan later; the range is Brian's call.
+      - Still unknown: whether the dog was power-cycled between the boot photos and the `map --hold` run, so the thigh and calf values keep the extra 0.9° above.
 - **Command all 12 joints together, starting from their measured angles.** The first `motor()` call puts the firmware in joint mode, and every joint then drives to its last joint-mode setpoint, so unsent joints jump (~8° seen). Source: Phase 1 `gait` run.
 - **Round commands to the nearest byte:** xgolib's `conver2u8` truncates (up to 0.62° low). The probe adds half a byte step first (Brian, 2026-11-07).
 - **Build `XGO_DOG(port, 115200, version="xgomini")` directly.** The `XGO()` factory (which `motor_controller.py` uses) calls `reset()`, which moves the dog.

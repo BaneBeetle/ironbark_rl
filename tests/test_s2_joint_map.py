@@ -7,7 +7,15 @@ from pathlib import Path
 
 import mujoco
 
-from ironbark_rl.assets.s2_joint_map import FIRMWARE_PLUS_FOOT_DIR, SIM_JOINT_TO_XGO_ID, XGO_ID_TO_SIM_JOINT, XGO_SIGN
+from ironbark_rl.assets.s2_joint_map import (
+    FIRMWARE_PLUS_FOOT_DIR,
+    SIM_JOINT_TO_XGO_ID,
+    XGO_ID_TO_SIM_JOINT,
+    XGO_SIGN,
+    ZERO_OFFSET_DEG,
+    firmware_deg,
+    sim_deg,
+)
 from ironbark_rl.brian import latency_config
 
 
@@ -72,3 +80,18 @@ def test_poll_slots_follow_id_order():
     slots = {name: latency_config.readback_slot(name) for name in SIM_JOINT_TO_XGO_ID}
     assert sorted(slots.values()) == list(range(12))
     assert slots["fl_calf_joint"] == 0 and slots["fr_thigh_joint"] == 4 and slots["bl_hip_joint"] == 11
+
+
+def test_zero_offsets_cover_every_joint_and_hips_are_unmeasured_zeros():
+    assert set(ZERO_OFFSET_DEG) == set(SIM_JOINT_TO_XGO_ID)
+    assert all(ZERO_OFFSET_DEG[n] == 0.0 for n in ZERO_OFFSET_DEG if n.endswith("_hip_joint"))
+
+
+def test_firmware_and_sim_angles_round_trip():
+    for name in SIM_JOINT_TO_XGO_ID:
+        assert abs(sim_deg(name, firmware_deg(name, 12.3)) - 12.3) < 1e-9
+
+
+def test_offsets_are_firmware_minus_sim_for_thighs_and_calves_and_firmware_plus_sim_for_hips():
+    assert firmware_deg("br_thigh_joint", 43.36) == 43.36 + 3.5  # sign +1: fw = sim + offset
+    assert firmware_deg("fl_hip_joint", 0.61) == -0.61  # sign -1: the boot readback -0.61 is sim +0.61
