@@ -65,6 +65,13 @@
 - Gyro bias (body, rad/s, median): 0.0125, −0.0010, −0.0031. Noise is about one count (0.0015 rad/s, MAD).
 - About 1.5 % of still blocks are junk even on this good boot: one gyro axis at exactly 31.16 (511 counts), or near-zero accel like (−0.61, 0, 0). The current filter accepts them; an |a| band would catch the accel ones. The still blocks repeat 64 % of the time (41.8 % measured before).
 - **board.py not filled yet:** filling it is POLICY's last missing piece, and the saturated-IMU guard isn't in yet.
+- **The board's own roll/pitch, which the Pi feeds `projected_gravity`, differ from the sim's in two ways** (`tools/imu_board_angles.py`, same log):
+  - **Spikes:** at rest, 7.6 % (pitch) and 8.2 % (roll) of fresh blocks are more than 5° off, p1/p99 about ±9°. The accel-derived angles have 0.0–0.1 %, p1/p99 within 0.3°. Each spike starts at a junk block (e.g. gyro −0.06 ×3) with a jump of about 10°, then decays by about 0.88 per fresh block, staying above 5° for about 5–7 blocks (~30 ms). That points to junk samples entering the firmware's attitude filter (inferred, not verified). The 2026-11-08 logs show the same: 2 % and 16 % of blocks.
+  - **Lag:** board pitch trails the accel by 110 ms (r 0.92) and the gyro integral by 105 ms (r 0.90). The accel is on time against the gyro (−10 ms). That's from one hand tilt and return, so about 100 ms ± 50. Roll gives no usable number: the spikes dominate, and the two references disagree (+5 vs +385 ms).
+  - It isn't a freeze artifact: accel and board angles come in the same block, and a freeze repeats the whole block.
+  - **EXP-020 trained** with projected_gravity noise ±0.1 per component (about ±6°), i.i.d. each step, and no delay. So the real spikes (up to about 0.19, correlated over about 30 ms) and the ~100 ms pitch lag are unmodelled.
+  - The board's zero also sits about 1.4° (roll) and 0.9° (pitch) from the accel's.
+  - **For Brian:** model it in sim (a candidate experiment, parent EXP-020: delay plus spike noise on projected_gravity), or change the source (accel-derived gravity has no lag and at rest is about 7× tighter, but takes foot-impact accelerations while walking; a Pi-side filter is a design call). Either way the saturated-IMU guard is needed.
 
 **Stand sessions (Brian runs every one):**
 1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
