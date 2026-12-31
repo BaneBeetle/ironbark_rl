@@ -61,8 +61,10 @@ Thresholds are Brian's calls; those items are marked **Brian**.
       the real logs this blocks 100 % of the dead-IMU blocks and keeps over 99 % of good data. The 1.5 g upper
       bound is a starting value, `# MEASURE:` after the first floor walk (footstrike peaks are unmeasured).
     - `imu_ready` after 25 plausible blocks in a row (and the first nonzero yaw, as before). His reason: a dead
-      IMU can't fake 25 in a row. He was told "about 1 s"; the replay at the runtime's 40 ms cadence gives a
+      IMU can't fake 25 in a row. He was first told "about 1 s"; the replay at the runtime's 40 ms cadence gives a
       median of 2.1 s, p95 7.1 s and a worst case of 10.1 s on a good boot, because freeze repeats don't count.
+      Shown that, against 10 (under 1 s typical, 2.6 s worst; both block the dead boot), he kept it: "Keep 25
+      then". The wait is paid once at boot and buys margin against a partly-working sensor.
     - Not put to him, built as follows: a freeze's repeated blocks neither count toward the 25 nor reset them; a
       rejected block in POLICY holds the last accepted one (§4 as written); rejected blocks are counted by reason.
     For the Oracle: should §4 and interfaces §10 carry these? Should a dead IMU at BOOT block `adopt` as well as
