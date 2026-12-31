@@ -39,6 +39,17 @@
 - **onnxruntime: OK to install** in the Pi's `~/ironbark/.venv`. Installed 1.32.0, the PC's version (it added only flatbuffers).
 - **Step clamp: keep 12°/tick for the first feet-in-the-air test only**, not as a permanent value. Reason: the feet are off the ground, so nothing can fall, and servo strain is his top priority. Afterwards, look at how often the clamp fired. The runtime now counts that per joint, step and margin clamps kept apart, by write source: `--log` rows list the joints each clamp moved, and the stop summary prints the totals.
 
+**`imu-axes`, 2026-12-31: two runs, both failed because the IMU was saturated for the whole boot** (`docs/measurements/joint_control_imu-axes_20261231-212629.jsonl`, interrupted at level_2; `…-212901.jsonl`, complete). Dog standing on the table, tilted by hand (no stand yet). Found by Brian's advisor session, checked here:
+- In every phase, 95–96 % of fresh blocks have all three accel axes at −19.6 m/s² and 90–94 % have all three gyro axes at −1998.05: the int16 minimum at xgolib's scales. Most of the rest are other rail and bit patterns (±19.599, −0.061, 0.0).
+- The board's roll and pitch don't respond to the tilts (medians 0.225 / 0.07 in every phase). Its yaw climbs the whole time.
+- The serial link was fine: 0x61 = 0, no bad reads, normal latency. Same xgolib hash and firmware (M-4.0.1-Y) as 2026-11-08, when the IMU read normally (0 % pinned, |a| ≈ 9.75).
+- No earlier log shows this. It isn't V2's lesson A2 either: a bias corrupted by handling gives a clean yaw ramp, not a pinned accelerometer.
+- Cause unknown (`# MEASURE:`). The IMU chip not answering the motion board on this boot is a guess. Next: a clean power cycle with hands off, then a short check before the full run.
+- **Safety finding:** replayed through the runtime's own arbiter (test calibration, POLICY requested every tick, the runtime's 40 ms IMU cadence), run 2 enters POLICY 12 times and spends 62 % of ticks there, each time until `imu_dead`. The filter accepts the 5 % of blocks that aren't pinned. Today POLICY is refused anyway (no IMU calibration), but this must be fixed before the air test. Candidate rules, Brian's call (bad logs pass / good 2026-11-08 logs pass):
+  - current filter: 4.9–5.8 % / 99.6–99.9 %;
+  - reject any axis at an int16 rail: 0.17–0.27 % / 99.6–99.9 %;
+  - rails plus |a| within 0.5–1.5 g: 0 % / 99.1–99.8 %.
+
 **Stand sessions (Brian runs every one):**
 1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
 2. M-2 + M-1: runtime timing on the stand (`-m ironbark_runtime --log … --time-policy`), and whether the board holds a pose.
