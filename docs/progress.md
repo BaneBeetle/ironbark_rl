@@ -1,5 +1,52 @@
 # Progress
 
+## 2026-11-09 to 2026-12-31: EXP-020 wins the search; joint signs and offsets; the Pi runtime is built (nothing run on the dog)
+
+**Reward search: stopped by rule (b), winner EXP-020** ([search page](experiments/SEARCH-exp010-reward-weights.md)). Stage-2 trials EXP-021 to EXP-026 all failed the stage-2 constraints. EXP-020, seeds 42/43/44, mean ± sample SD (delay + stale joints on):
+
+| Experiment | Falls | Planar err [m/s] | Yaw err [rad/s] | Joint-target rate [rad/s] | CoT | Saturation | Flicker | Swing median [s] |
+|---|---|---|---|---|---|---|---|---|
+| EXP-020 (search trial 9) | 0.000 ± 0.000 | 0.0318 ± 0.0019 | 0.0909 ± 0.0037 | 2.433 ± 0.012 | 1.550 ± 0.158 | 0.33% ± 0.09% | 12.27% ± 0.27% | 0.1840 ± 0.0000 |
+
+**Joint map vs the sim** ([deployment-notes.md](deployment-notes.md)):
+- **Signs** (Brian's `map --hold` run, 2026-11-09): hips −1, thighs and calves +1.
+- **Thigh and calf zero offsets** from the boot photos (`tools/photo_offsets.py`; 3D camera fit, 0.3 px rms, ~1° sd). Firmware − sim, thigh/calf: fl +0.4/−0.5, fr +0.2/−2.6, br +3.5/−0.2, bl +4.2/+0.4.
+- **Hips: 0 for now** (Brian, 2026-12-30), marked `# MEASURE:`. The 0.9° power-cycle uncertainty stays.
+- **What offset error costs, in sim** (`tools/offset_sensitivity.py`, EXP-020 × 3 seeds):
+  - random per-joint ±2° adds +9 % planar error, ±5° +49 %;
+  - a shared hip error of +3° adds +52 % yaw error;
+  - a shared hip error of +10° makes 527 of 768 dogs fall.
+
+**Pi runtime** (`pi/ironbark_runtime/`, built to `docs/architecture/`; 1520 lines; 68 runtime tests, 300 in the default suite, all passing):
+- **Pieces:**
+  - policy I/O and the ONNX policy;
+  - the board adapter (the only xgolib importer, hash-pinned, all-12 nearest-byte writes, unlogged calls blocked);
+  - the safety layer (IMU filter, command watchdog, joint margin and step clamps, battery, tilt through Brian's own `is_fallen`);
+  - the arbiter (BOOT adopt → IDLE_HOLD → ramp → POLICY, ESTOP; ACTION and REST refused until M-8);
+  - the 50 Hz loop, with telemetry checked key for key against interfaces.md.
+- **Deploy:** `tools/deploy_runtime.py`.
+- **Obs parity, PC half:** the Pi's obs rebuilds the sim's to 1.8e-6. Byte-rounded readback stays within 0.0054 rad. The ONNX matches the torch actor to 1.1e-6.
+- **Finding: the sim's gyro is turned 180° about z** (its IMU site is on `base_model`). The policy trained on `(−wx, −wy, +wz)`, and the Pi feeds it the same.
+- **POLICY is refused until** M-3/M-25 set the IMU axes, `VELOCITY_TTL_MAX` is set, and onnxruntime is on the Pi.
+- **Gaps logged for the Oracle:** [runtime/oracle-questions.md](runtime/oracle-questions.md).
+- **Clamps vs the trained policy, in sim** (EXP-020-s43, noise off, 0 falls):
+  - targets past `MOTOR_LIMIT` − 3° on ≤ 0.34 % of ticks per joint;
+  - steps over 12°/tick on ≤ 2.8 % of steps, mostly calves.
+
+**Stand sessions (Brian runs every one):**
+1. M-3 + M-25: IMU axes, hand tilts only. Command: `.venv/bin/python joint_control_probe.py imu-axes`, then `tools/imu_axes_report.py`.
+2. M-2 + M-1: runtime timing on the stand (`-m ironbark_runtime --log … --time-policy`), and whether the board holds a pose.
+3. M-8: release stance.
+4. The feet-in-the-air policy test.
+
+**Open (Brian):**
+- `VELOCITY_TTL_MAX` (rec 25).
+- OK to `pip install onnxruntime` in the Pi's `.venv`.
+- The step clamp for the first policy test.
+- The Pi was offline on 2026-12-31 ("No route to host"). The new probe and the runtime are not deployed yet.
+
+**Interview talking point:** the parity test caught a frame bug that no scoreboard would. The sim's IMU is mounted turned around, so the policy learned on negated roll and pitch rates. A "correct" body-frame gyro on the dog would have handed it roll and pitch rates with the opposite sign to everything it trained on (untested on hardware).
+
 ## 2026-11-08 (night): EXP-011 + seed replicates scored; Optuna reward-weight search running (Brian reads first; no interpretation here)
 
 Seeds 42/43/44, mean ± sample SD, delay + stale joints on (per-seed tables in each experiment file):
